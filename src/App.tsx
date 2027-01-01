@@ -340,6 +340,14 @@ export default function App() {
                 });
                 pushToast('English drill logged for today!', 'success');
               }}
+              onLogPronunciation={(label, score) => {
+                update((s) => {
+                  const dailyStats = ensureStat(s.dailyStats);
+                  dailyStats[getLocalDateKey()].englishDrills += 1;
+                  return { ...s, dailyStats };
+                });
+                pushToast(`Clear pronunciation (${score}%) on "${label}" — logged!`, 'success');
+              }}
             />
           )}
 

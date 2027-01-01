@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Volume2, Plus, Search, Loader2 } from 'lucide-react';
+import { Volume2, Plus, Search, Loader2, Mic } from 'lucide-react';
 import type { DictionaryLookupResult, VocabCard } from '../types';
 import { lookupDictionaryWord } from '../api';
 import { GRAMMAR_DRILLS, SPEAKING_PROMPTS } from '../data/drills';
 import { analyzeEnglishText, type AnalysisResult } from '../utils/englishAnalyzer';
 import { Modal } from './Modal';
+import { PronunciationPractice } from './PronunciationPractice';
 
 interface EnglishTabProps {
   vocab: VocabCard[];
@@ -23,6 +24,7 @@ interface EnglishTabProps {
   onNextGrammar: () => void;
   onResetGrammar: () => void;
   onLogEnglishDrill: () => void;
+  onLogPronunciation?: (label: string, score: number) => void;
 }
 
 export function EnglishTab({
@@ -42,9 +44,11 @@ export function EnglishTab({
   onNextGrammar,
   onResetGrammar,
   onLogEnglishDrill,
+  onLogPronunciation,
 }: EnglishTabProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
+  const [englishView, setEnglishView] = useState<'studio' | 'pronunciation'>('studio');
   const [revealed, setRevealed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -238,7 +242,39 @@ export function EnglishTab({
   const ss = String(speakSecs % 60).padStart(2, '0');
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] p-1" role="group" aria-label="English practice mode">
+          <button
+            type="button"
+            className="chip border-0"
+            aria-pressed={englishView === 'studio'}
+            onClick={() => setEnglishView('studio')}
+          >
+            Vocab &amp; Speaking
+          </button>
+          <button
+            type="button"
+            className="chip border-0"
+            aria-pressed={englishView === 'pronunciation'}
+            onClick={() => setEnglishView('pronunciation')}
+          >
+            <Mic className="w-3.5 h-3.5" aria-hidden="true" />
+            Pronunciation
+          </button>
+        </div>
+        <span className="font-mono-label text-[var(--muted)]">
+          {englishView === 'pronunciation' ? '// SPEAK & VERIFY CLARITY' : '// DICTIONARY + FLUENCY'}
+        </span>
+      </div>
+
+      {englishView === 'pronunciation' ? (
+        <PronunciationPractice
+          vocab={vocab}
+          onLogSuccess={(label, score) => onLogPronunciation?.(label, score)}
+        />
+      ) : (
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <div className="lg:col-span-7 space-y-4 min-w-0">
         {/* Live Dictionary Search */}
         <div className="surface-card p-4 space-y-3">
@@ -718,6 +754,8 @@ export function EnglishTab({
           </div>
         </form>
       </Modal>
+    </div>
+      )}
     </div>
   );
 }

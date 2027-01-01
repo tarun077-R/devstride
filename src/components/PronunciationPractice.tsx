@@ -22,6 +22,7 @@ import {
   evaluatePronunciation,
   type PronunciationEvaluation,
 } from '../utils/pronunciationScorer';
+import { MicVisualizer } from './MicVisualizer';
 
 interface PronunciationPracticeProps {
   vocab: VocabCard[];
@@ -105,6 +106,7 @@ export function PronunciationPractice({ vocab, onLogSuccess }: PronunciationPrac
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const finalTranscriptRef = useRef('');
+  const interimTranscriptRef = useRef('');
   const bestConfidenceRef = useRef<number | null>(null);
 
   const [filter, setFilter] = useState<FilterMode>('All');
@@ -185,6 +187,7 @@ export function PronunciationPractice({ vocab, onLogSuccess }: PronunciationPrac
     setMicError('');
     setManualHeard('');
     finalTranscriptRef.current = '';
+    interimTranscriptRef.current = '';
     bestConfidenceRef.current = null;
   };
 
@@ -277,6 +280,7 @@ export function PronunciationPractice({ vocab, onLogSuccess }: PronunciationPrac
     setResult(null);
     setInterimText('');
     finalTranscriptRef.current = '';
+    interimTranscriptRef.current = '';
     bestConfidenceRef.current = null;
 
     const rec = new Ctor();
@@ -300,7 +304,9 @@ export function PronunciationPractice({ vocab, onLogSuccess }: PronunciationPrac
           interim += alt.transcript;
         }
       }
-      setInterimText(`${finalTranscriptRef.current} ${interim}`.trim());
+      const combined = `${finalTranscriptRef.current} ${interim}`.trim();
+      interimTranscriptRef.current = combined;
+      setInterimText(combined);
     };
 
     rec.onerror = (event) => {
@@ -316,7 +322,7 @@ export function PronunciationPractice({ vocab, onLogSuccess }: PronunciationPrac
     rec.onend = () => {
       setListening(false);
       recognitionRef.current = null;
-      const transcript = finalTranscriptRef.current.trim() || interimText.trim();
+      const transcript = finalTranscriptRef.current.trim() || interimTranscriptRef.current.trim();
       if (transcript) {
         finalizeCheck(transcript, bestConfidenceRef.current);
       }
@@ -489,17 +495,8 @@ export function PronunciationPractice({ vocab, onLogSuccess }: PronunciationPrac
                 )}
               </div>
 
-              {/* Live Interim Transcript */}
-              {listening && (
-                <div className="rounded-xl border border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_8%,transparent)] p-3 text-center space-y-1">
-                  <p className="font-mono-label text-[var(--primary)] inline-flex items-center gap-1.5">
-                    <span className="ndot ndot-live" aria-hidden="true" /> Listening ({accent})...
-                  </p>
-                  <p className="text-sm font-medium min-h-[1.25rem]">
-                    {interimText || 'Start speaking the text above clearly...'}
-                  </p>
-                </div>
-              )}
+              {/* Live Mic & Audio Waveform Visualizer */}
+              <MicVisualizer active={listening} accent={accent} transcript={interimText} />
 
               {!speechSupported && (
                 <p className="text-center text-xs text-[var(--warning)]">

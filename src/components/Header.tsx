@@ -61,7 +61,9 @@ export function Header({
             </span>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <span className="ndot ndot-live sm:hidden" aria-hidden="true" />
+                <span className="sm:hidden inline-flex items-center" aria-hidden="true">
+                  <span className="ndot ndot-live" />
+                </span>
                 <h1 className="font-dot text-lg sm:text-xl font-bold leading-none tracking-wider whitespace-nowrap">
                   DEVSTRIDE
                 </h1>

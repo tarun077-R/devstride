@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import {
-  Code2,
   CalendarCheck,
   MessageSquare,
   BookOpen,
@@ -11,7 +10,7 @@ import {
   Download,
   Upload,
   RotateCcw,
-  Flame,
+  Newspaper,
 } from 'lucide-react';
 import type { TabId } from '../types';
 import type { SyncMode } from '../api';
@@ -33,6 +32,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof CalendarCheck }> = [
   { id: 'today', label: 'Today', icon: CalendarCheck },
   { id: 'english', label: 'English', icon: MessageSquare },
   { id: 'interview', label: 'Interview', icon: BookOpen },
+  { id: 'feed', label: 'Feed', icon: Newspaper },
   { id: 'journal', label: 'Journal', icon: PenLine },
   { id: 'progress', label: 'Progress', icon: BarChart3 },
 ];
@@ -49,29 +49,36 @@ export function Header({
   onReset,
 }: HeaderProps) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const streakPad = String(streak).padStart(2, '0');
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--card)]/95 backdrop-blur">
+    <header className="sticky top-0 z-30 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur-md">
       <div className="mx-auto max-w-6xl px-4 sm:px-6">
-        <div className="flex items-center justify-between gap-3 py-2.5">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[var(--primary)] text-[var(--primary-fg)]">
-              <Code2 className="w-4 h-4" aria-hidden="true" />
+        <div className="flex items-center justify-between gap-2 py-2.5 sm:py-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+            <span className="hidden sm:flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[var(--border)] bg-[var(--card)]">
+              <span className="ndot ndot-live" aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <h1 className="text-base font-semibold tracking-tight leading-tight truncate">
-                DevStride
-              </h1>
-              <p className="text-xs text-[var(--muted)] truncate">
-                {formatDisplayDate()} · {syncMode === 'server' ? 'API Synced' : 'Local Mode'}
+              <div className="flex items-center gap-2">
+                <span className="ndot ndot-live sm:hidden" aria-hidden="true" />
+                <h1 className="font-dot text-lg sm:text-xl font-bold leading-none tracking-wider whitespace-nowrap">
+                  DEVSTRIDE
+                </h1>
+              </div>
+              <p className="font-mono-label text-[var(--muted)] mt-1 truncate hidden sm:block">
+                {formatDisplayDate()} // {syncMode === 'server' ? 'API LIVE' : 'LOCAL'}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0">
-            <div className="badge badge-warning tabular gap-1" aria-label={`Current streak: ${streak} days`}>
-              <Flame className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{streak}d</span>
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div
+              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] px-2.5 sm:px-3 py-1 font-mono text-[11px] font-medium tabular uppercase tracking-wider"
+              aria-label={`Current streak: ${streak} days`}
+            >
+              <span className="ndot" aria-hidden="true" />
+              <span>{streakPad}D</span>
             </div>
 
             <button
@@ -107,7 +114,7 @@ export function Header({
             <button
               type="button"
               onClick={onReset}
-              className="btn-ghost p-2 text-[var(--error)]"
+              className="btn-ghost p-2 text-[var(--primary)]"
               aria-label="Reset workspace data"
               title="Reset data"
             >
@@ -131,7 +138,7 @@ export function Header({
         <nav
           role="tablist"
           aria-label="Workspace sections"
-          className="flex gap-1 overflow-x-auto -mb-px"
+          className="flex gap-1 overflow-x-auto no-scrollbar -mb-px"
         >
           {TABS.map(({ id, label, icon: Icon }) => {
             const selected = activeTab === id;
@@ -147,7 +154,7 @@ export function Header({
                 className="tab-btn"
                 onClick={() => onSelectTab(id)}
               >
-                <Icon className="w-4 h-4" aria-hidden="true" />
+                <Icon className="w-3.5 h-3.5" aria-hidden="true" />
                 <span>{label}</span>
               </button>
             );

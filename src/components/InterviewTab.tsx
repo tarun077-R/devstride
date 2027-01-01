@@ -178,7 +178,7 @@ export function InterviewTab({
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
           {CATS.map((c) => (
             <button key={c} type="button" className="chip" aria-pressed={cat === c} onClick={() => setCat(c)}>
               {c}
@@ -199,7 +199,10 @@ export function InterviewTab({
                   <span className="badge badge-neutral">{mockQ.diff}</span>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-sm font-semibold tabular">{mm}:{ss}</span>
+                  <span className="font-dot text-xl font-bold tabular tracking-wider inline-flex items-center gap-1.5">
+                    {mockRunning && <span className="ndot ndot-live" aria-hidden="true" />}
+                    {mm}:{ss}
+                  </span>
                   <button type="button" className="btn-ghost text-xs" onClick={() => setMockRunning((r) => !r)}>
                     {mockRunning ? 'Pause' : 'Start 3m'}
                   </button>

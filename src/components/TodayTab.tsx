@@ -17,7 +17,6 @@ interface TodayTabProps {
 }
 
 const CATEGORIES: TaskCategory[] = ['DSA', 'System Design', 'Core CS', 'English', 'Project', 'General'];
-const RING_CIRC = 326.73;
 
 function playChime() {
   try {
@@ -117,45 +116,44 @@ export function TodayTab({
   const mm = String(Math.floor(remaining / 60)).padStart(2, '0');
   const ss = String(remaining % 60).padStart(2, '0');
   const totalSecs = presetMins * 60;
-  const dashOffset = RING_CIRC * (1 - (totalSecs ? remaining / totalSecs : 1));
 
   return (
     <div className="space-y-5">
-      {/* KPI strip */}
+      {/* KPI Widget Strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="surface-card p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-[var(--muted)]">Daily Tasks</span>
-            <span className="font-semibold tabular">{pct}%</span>
+        <div className="surface-card p-4 space-y-2.5">
+          <div className="flex items-center justify-between font-mono-label">
+            <span className="text-[var(--muted)]">// Tasks</span>
+            <span className="tabular font-semibold">{String(pct).padStart(2, '0')}%</span>
           </div>
-          <p className="text-xl font-semibold tabular">{doneTasks} / {totalTasks}</p>
+          <p className="font-dot text-3xl font-bold tabular leading-none">{String(doneTasks).padStart(2, '0')}/{String(totalTasks).padStart(2, '0')}</p>
           <progress value={doneTasks} max={Math.max(1, totalTasks)} aria-label="Daily tasks completed" />
         </div>
 
-        <div className="surface-card p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-[var(--muted)]">Focus Time</span>
-            <span className="text-[var(--muted)]">Goal 90m</span>
+        <div className="surface-card p-4 space-y-2.5">
+          <div className="flex items-center justify-between font-mono-label">
+            <span className="text-[var(--muted)]">// Focus</span>
+            <span className="text-[var(--muted)]">90M</span>
           </div>
-          <p className="text-xl font-semibold tabular">{todayStats.focusMins} min</p>
+          <p className="font-dot text-3xl font-bold tabular leading-none">{String(todayStats.focusMins).padStart(2, '0')}M</p>
           <progress className="bar-chart2" value={Math.min(90, todayStats.focusMins)} max={90} aria-label="Daily focus minutes" />
         </div>
 
-        <div className="surface-card p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-[var(--muted)]">English Drills</span>
-            <span className="text-[var(--muted)]">Goal 3</span>
+        <div className="surface-card p-4 space-y-2.5">
+          <div className="flex items-center justify-between font-mono-label">
+            <span className="text-[var(--muted)]">// English</span>
+            <span className="text-[var(--muted)]">03</span>
           </div>
-          <p className="text-xl font-semibold tabular">{todayStats.englishDrills} today</p>
+          <p className="font-dot text-3xl font-bold tabular leading-none">{String(todayStats.englishDrills).padStart(2, '0')}</p>
           <progress className="bar-success" value={Math.min(3, todayStats.englishDrills)} max={3} aria-label="Daily English drills" />
         </div>
 
-        <div className="surface-card p-3.5 space-y-2">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-medium text-[var(--muted)]">Interview Prep</span>
-            <span className="text-[var(--muted)]">Goal 3</span>
+        <div className="surface-card p-4 space-y-2.5">
+          <div className="flex items-center justify-between font-mono-label">
+            <span className="text-[var(--muted)]">// Prep</span>
+            <span className="text-[var(--muted)]">03</span>
           </div>
-          <p className="text-xl font-semibold tabular">{todayStats.interviewReviews} today</p>
+          <p className="font-dot text-3xl font-bold tabular leading-none">{String(todayStats.interviewReviews).padStart(2, '0')}</p>
           <progress className="bar-warning" value={Math.min(3, todayStats.interviewReviews)} max={3} aria-label="Daily interview reviews" />
         </div>
       </div>
@@ -243,7 +241,7 @@ export function TodayTab({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
               {(['All', ...CATEGORIES] as const).map((c) => (
                 <button
                   key={c}
@@ -338,25 +336,33 @@ export function TodayTab({
             </div>
 
             <div className="flex flex-col items-center py-2">
-              <div className="relative flex items-center justify-center w-40 h-40">
-                <svg className="w-40 h-40 -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
-                  <circle cx="60" cy="60" r="52" fill="none" stroke="var(--border)" strokeWidth="7" opacity="0.5" />
-                  <circle
-                    cx="60"
-                    cy="60"
-                    r="52"
-                    fill="none"
-                    stroke="var(--primary)"
-                    strokeWidth="7"
-                    strokeLinecap="round"
-                    strokeDasharray={RING_CIRC}
-                    strokeDashoffset={dashOffset}
-                    style={{ transition: 'stroke-dashoffset 0.5s linear' }}
-                  />
+              <div className="relative flex items-center justify-center w-44 h-44">
+                <svg className="w-44 h-44 -rotate-90" viewBox="0 0 120 120" aria-hidden="true">
+                  {Array.from({ length: 48 }).map((_, idx) => {
+                    const angle = (idx / 48) * 360;
+                    const activeCount = Math.round(((totalSecs ? remaining / totalSecs : 1)) * 48);
+                    const isLit = idx < activeCount;
+                    return (
+                      <line
+                        key={idx}
+                        x1="60"
+                        y1="8"
+                        x2="60"
+                        y2={idx % 12 === 0 ? '15' : '12.5'}
+                        stroke={isLit ? (running ? 'var(--primary)' : 'var(--fg)') : 'var(--border)'}
+                        strokeWidth={idx % 12 === 0 ? '2.4' : '1.8'}
+                        strokeLinecap="round"
+                        transform={`rotate(${angle} 60 60)`}
+                      />
+                    );
+                  })}
                 </svg>
-                <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-                  <span className="text-3xl font-semibold tabular">{mm}:{ss}</span>
-                  <span className="text-xs text-[var(--muted)]">{running ? 'Focusing...' : remaining === 0 ? 'Done!' : 'Ready'}</span>
+                <div className="absolute inset-0 flex flex-col items-center justify-center text-center gap-1">
+                  <span className="font-dot text-3xl font-bold tabular tracking-wider">{mm}:{ss}</span>
+                  <span className="font-mono-label text-[var(--muted)] inline-flex items-center gap-1.5">
+                    {running && <span className="ndot ndot-live" aria-hidden="true" />}
+                    {running ? 'ACTIVE' : remaining === 0 ? 'DONE' : 'READY'}
+                  </span>
                 </div>
               </div>
             </div>

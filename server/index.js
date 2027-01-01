@@ -16,12 +16,250 @@ const HOST = process.env.K_SERVICE ? '0.0.0.0' : '127.0.0.1';
 app.use(cors());
 app.use(express.json({ limit: '2mb' }));
 
-// Health check
+// Simple in-memory TTL cache to respect upstream rate limits
+const cache = new Map();
+function getCached(key) {
+  const entry = cache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    cache.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+function setCached(key, value, ttlMs) {
+  cache.set(key, { value, expiresAt: Date.now() + ttlMs });
+}
+
+// ---------- Health ----------
 app.get('/api/health', (_req, res) => {
-  res.json({ ok: true, service: 'devstride-api', timestamp: new Date().toISOString() });
+  res.json({
+    ok: true,
+    service: 'devstride-api',
+    redditOAuthConfigured: Boolean(process.env.REDDIT_CLIENT_ID && process.env.REDDIT_CLIENT_SECRET),
+    timestamp: new Date().toISOString(),
+  });
 });
 
-// Full workspace state sync
+// ---------- Free Dictionary API Proxy ----------
+function normalizeDictionaryPayload(rawEntries, requestedWord) {
+  const entry = Array.isArray(rawEntries) ? rawEntries[0] : null;
+  if (!entry) return null;
+
+  const phonetics = Array.isArray(entry.phonetics) ? entry.phonetics : [];
+  const ipa =
+    entry.phonetic ||
+    phonetics.find((p) => typeof p?.text === 'string' && p.text.trim())?.text ||
+    '';
+
+  // Prefer US pronunciation MP3 when available, else first valid audio URL
+  const audioCandidates = phonetics
+    .map((p) => (typeof p?.audio === 'string' ? p.audio.trim() : ''))
+    .filter(Boolean);
+  const audioUrl =
+    audioCandidates.find((u) => /-us\.mp3$/i.test(u)) ||
+    audioCandidates.find((u) => /-uk\.mp3$/i.test(u)) ||
+    audioCandidates[0] ||
+    '';
+
+  const meanings = (Array.isArray(entry.meanings) ? entry.meanings : []).map((m) => {
+    const defs = (Array.isArray(m.definitions) ? m.definitions : []).slice(0, 3).map((d) => ({
+      definition: d.definition || '',
+      example: d.example || '',
+    }));
+    return {
+      partOfSpeech: m.partOfSpeech || '',
+      definitions: defs,
+      synonyms: (Array.isArray(m.synonyms) ? m.synonyms : []).slice(0, 6),
+    };
+  });
+
+  const primaryMeaning = meanings[0];
+  const example =
+    meanings.flatMap((m) => m.definitions).find((d) => d.example)?.example || '';
+  const allSynonyms = [...new Set(meanings.flatMap((m) => m.synonyms))].slice(0, 6);
+
+  return {
+    word: entry.word || requestedWord,
+    phonetic: ipa,
+    audioUrl,
+    partOfSpeech: primaryMeaning?.partOfSpeech || '',
+    meaning: primaryMeaning?.definitions[0]?.definition || '',
+    example,
+    synonyms: allSynonyms,
+    meanings,
+    sourceUrl: Array.isArray(entry.sourceUrls) ? entry.sourceUrls[0] || '' : '',
+  };
+}
+
+app.get('/api/dictionary/:word', async (req, res, next) => {
+  try {
+    const word = String(req.params.word || '').trim().toLowerCase();
+    if (!word || !/^[a-z][a-z\s'-]{0,60}$/i.test(word)) {
+      return res.status(400).json({ error: 'Please enter a valid English word.' });
+    }
+
+    const cacheKey = `dict:${word}`;
+    const hit = getCached(cacheKey);
+    if (hit) {
+      return res.json({ ...hit, cached: true });
+    }
+
+    const upstream = await fetch(
+      `https://api.dictionaryapi.dev/api/v2/entries/en/${encodeURIComponent(word)}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+
+    if (upstream.status === 404) {
+      return res.status(404).json({ error: `No dictionary entry found for "${word}".` });
+    }
+    if (!upstream.ok) {
+      return res.status(502).json({ error: `Dictionary service returned HTTP ${upstream.status}.` });
+    }
+
+    const raw = await upstream.json();
+    const normalized = normalizeDictionaryPayload(raw, word);
+    if (!normalized) {
+      return res.status(404).json({ error: `No dictionary entry found for "${word}".` });
+    }
+
+    setCached(cacheKey, normalized, 60 * 60 * 1000); // 1 hour
+    res.json({ ...normalized, cached: false });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return res.status(504).json({ error: 'Dictionary lookup timed out.' });
+    }
+    next(err);
+  }
+});
+
+// ---------- Reddit Feed Proxy (Optional OAuth + Public JSON) ----------
+const ALLOWED_SORTS = new Set(['hot', 'new', 'top']);
+const REDDIT_USER_AGENT =
+  process.env.REDDIT_USER_AGENT || 'DevStride/1.0 (personal interview & English study app)';
+
+let redditTokenCache = { token: null, expiresAt: 0 };
+
+async function getRedditOAuthToken() {
+  const clientId = process.env.REDDIT_CLIENT_ID;
+  const clientSecret = process.env.REDDIT_CLIENT_SECRET;
+  if (!clientId || !clientSecret) return null;
+
+  if (redditTokenCache.token && Date.now() < redditTokenCache.expiresAt) {
+    return redditTokenCache.token;
+  }
+
+  const basic = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+  const res = await fetch('https://www.reddit.com/api/v1/access_token', {
+    method: 'POST',
+    headers: {
+      Authorization: `Basic ${basic}`,
+      'Content-Type': 'application/x-www-form-urlencoded',
+      'User-Agent': REDDIT_USER_AGENT,
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials' }),
+    signal: AbortSignal.timeout(8000),
+  });
+
+  if (!res.ok) {
+    throw new Error(`Reddit OAuth token failed with HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  redditTokenCache = {
+    token: data.access_token,
+    expiresAt: Date.now() + Math.max(60, (data.expires_in || 3600) - 60) * 1000,
+  };
+  return redditTokenCache.token;
+}
+
+app.get('/api/reddit', async (req, res, next) => {
+  try {
+    const sub = String(req.query.sub || 'leetcode').trim();
+    const sortRaw = String(req.query.sort || 'hot').toLowerCase();
+    const sort = ALLOWED_SORTS.has(sortRaw) ? sortRaw : 'hot';
+    const limit = Math.max(3, Math.min(25, Number(req.query.limit) || 12));
+
+    if (!/^[A-Za-z0-9_]{2,25}$/.test(sub)) {
+      return res.status(400).json({ error: 'Invalid subreddit name.' });
+    }
+
+    const cacheKey = `reddit:${sub.toLowerCase()}:${sort}:${limit}`;
+    const hit = getCached(cacheKey);
+    if (hit) {
+      return res.json({ ...hit, cached: true });
+    }
+
+    const token = await getRedditOAuthToken().catch(() => null);
+    const url = token
+      ? `https://oauth.reddit.com/r/${encodeURIComponent(sub)}/${sort}?limit=${limit}&raw_json=1`
+      : `https://www.reddit.com/r/${encodeURIComponent(sub)}/${sort}.json?limit=${limit}&raw_json=1`;
+
+    const headers = {
+      'User-Agent': REDDIT_USER_AGENT,
+      Accept: 'application/json',
+    };
+    if (token) headers.Authorization = `Bearer ${token}`;
+
+    const upstream = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(8000),
+    });
+
+    if (upstream.status === 403 || upstream.status === 429) {
+      return res.status(503).json({
+        error: `Reddit blocked unauthenticated requests (HTTP ${upstream.status}). Add REDDIT_CLIENT_ID and REDDIT_CLIENT_SECRET in .env (from reddit.com/prefs/apps) for reliable server-side access, or open r/${sub} directly on Reddit.`,
+        upstreamStatus: upstream.status,
+        subreddit: sub,
+        redditUrl: `https://www.reddit.com/r/${encodeURIComponent(sub)}/${sort}/`,
+        oauthConfigured: Boolean(token),
+      });
+    }
+
+    if (upstream.status === 404) {
+      return res.status(404).json({ error: `Subreddit r/${sub} was not found.` });
+    }
+    if (!upstream.ok) {
+      return res.status(502).json({ error: `Reddit returned HTTP ${upstream.status}.` });
+    }
+
+    const data = await upstream.json();
+    const children = Array.isArray(data?.data?.children) ? data.data.children : [];
+    const posts = children
+      .map((c) => c?.data)
+      .filter((p) => p && !p.stickied && p.title)
+      .map((p) => ({
+        id: String(p.id),
+        title: String(p.title),
+        author: String(p.author || 'unknown'),
+        subreddit: String(p.subreddit || sub),
+        score: Number(p.score || 0),
+        numComments: Number(p.num_comments || 0),
+        createdUtc: Number(p.created_utc || 0),
+        permalink: `https://www.reddit.com${p.permalink || ''}`,
+        externalUrl: p.is_self ? '' : String(p.url || ''),
+        flair: String(p.link_flair_text || ''),
+        selftext: String(p.selftext || '').trim().slice(0, 260),
+      }));
+
+    const payload = {
+      subreddit: sub,
+      sort,
+      source: token ? 'oauth' : 'public-json',
+      fetchedAt: new Date().toISOString(),
+      posts,
+    };
+
+    setCached(cacheKey, payload, 10 * 60 * 1000); // 10 minutes
+    res.json({ ...payload, cached: false });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return res.status(504).json({ error: 'Reddit request timed out.' });
+    }
+    next(err);
+  }
+});
+
+// ---------- Workspace State Persistence ----------
 app.get('/api/state', async (_req, res, next) => {
   try {
     const state = await readState(null);
@@ -44,7 +282,6 @@ app.put('/api/state', async (req, res, next) => {
   }
 });
 
-// Dedicated task endpoints (useful for future integrations or direct API calls)
 app.get('/api/tasks', async (_req, res, next) => {
   try {
     const state = await readState(null);
@@ -138,7 +375,6 @@ if (fs.existsSync(DIST_DIR)) {
   });
 }
 
-// Centralized error handler
 app.use((err, _req, res, _next) => {
   console.error('[DevStride API Error]', err);
   res.status(500).json({ error: 'Internal server error.' });

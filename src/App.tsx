@@ -19,6 +19,7 @@ import { Header } from './components/Header';
 import { TodayTab } from './components/TodayTab';
 import { EnglishTab } from './components/EnglishTab';
 import { InterviewTab } from './components/InterviewTab';
+import { FeedTab } from './components/FeedTab';
 import { JournalTab } from './components/JournalTab';
 import { ProgressTab } from './components/ProgressTab';
 
@@ -37,9 +38,7 @@ export default function App() {
   const [syncMode, setSyncMode] = useState<SyncMode>('local');
   const [loaded, setLoaded] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
-  const [isDark, setIsDark] = useState<boolean>(() =>
-    window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
-  );
+  const [isDark, setIsDark] = useState<boolean>(true);
 
   const pushToast = useCallback((text: string, variant: ToastMessage['variant'] = 'info') => {
     const id = uid('toast');
@@ -201,6 +200,13 @@ export default function App() {
     pushToast(`Added "${card.word}" to your deck.`, 'success');
   };
 
+  const handleUpdateVocab = (updated: VocabCard) => {
+    update((s) => ({
+      ...s,
+      vocab: s.vocab.map((v) => (v.id === updated.id ? updated : v)),
+    }));
+  };
+
   const handleSetQuestionStatus = (id: string, status: MasteryStatus) => {
     update((s) => {
       const prev = s.questions.find((q) => q.id === id);
@@ -311,6 +317,7 @@ export default function App() {
               onChangeVocabIndex={(vocabIndex) => update((s) => ({ ...s, ui: { ...s.ui, vocabIndex } }))}
               onToggleMastered={handleToggleMastered}
               onAddVocab={handleAddVocab}
+              onUpdateVocab={handleUpdateVocab}
               onNextPrompt={() => update((s) => ({ ...s, ui: { ...s.ui, promptIndex: s.ui.promptIndex + 1 } }))}
               onAnswerGrammar={(ok) =>
                 update((s) => {
@@ -355,6 +362,27 @@ export default function App() {
                   20
                 )
               }
+            />
+          )}
+
+          {state.ui.activeTab === 'feed' && (
+            <FeedTab
+              onAddPostToTask={(title, category, notes) => {
+                const task: TaskItem = {
+                  id: uid('t'),
+                  title,
+                  category,
+                  priority: 'Medium',
+                  mins: 15,
+                  done: false,
+                  notes,
+                  date: getLocalDateKey(),
+                  completedAt: null,
+                };
+                update((s) => ({ ...s, tasks: [task, ...s.tasks] }));
+                pushToast('Saved Reddit post to Today’s Tasks.', 'success');
+              }}
+              onSavePostAsQuestion={handleAddQuestion}
             />
           )}
 

@@ -28,7 +28,56 @@ export interface VocabCard {
   meaning: string;
   example: string;
   upgrade: string;
+  audioUrl?: string;
+  synonyms?: string[];
   mastered: boolean;
+}
+
+export interface DictionaryDefinition {
+  definition: string;
+  example: string;
+}
+
+export interface DictionaryMeaning {
+  partOfSpeech: string;
+  definitions: DictionaryDefinition[];
+  synonyms: string[];
+}
+
+export interface DictionaryLookupResult {
+  word: string;
+  phonetic: string;
+  audioUrl: string;
+  partOfSpeech: string;
+  meaning: string;
+  example: string;
+  synonyms: string[];
+  meanings: DictionaryMeaning[];
+  sourceUrl?: string;
+  cached?: boolean;
+}
+
+export interface RedditPost {
+  id: string;
+  title: string;
+  author: string;
+  subreddit: string;
+  score: number;
+  numComments: number;
+  createdUtc: number;
+  permalink: string;
+  externalUrl: string;
+  flair: string;
+  selftext: string;
+}
+
+export interface RedditFeedResponse {
+  subreddit: string;
+  sort: 'hot' | 'new' | 'top';
+  source: 'oauth' | 'public-json';
+  fetchedAt: string;
+  posts: RedditPost[];
+  cached?: boolean;
 }
 
 export type QuestionCategory =
@@ -89,7 +138,7 @@ export interface SpeakingPrompt {
   tip: string;
 }
 
-export type TabId = 'today' | 'english' | 'interview' | 'journal' | 'progress';
+export type TabId = 'today' | 'english' | 'interview' | 'feed' | 'journal' | 'progress';
 
 export interface AppState {
   version: number;

@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Volume2, Plus } from 'lucide-react';
-import type { VocabCard } from '../types';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Volume2, Plus, Search, Loader2 } from 'lucide-react';
+import type { DictionaryLookupResult, VocabCard } from '../types';
+import { lookupDictionaryWord } from '../api';
 import { GRAMMAR_DRILLS, SPEAKING_PROMPTS } from '../data/drills';
 import { analyzeEnglishText, type AnalysisResult } from '../utils/englishAnalyzer';
 import { Modal } from './Modal';
@@ -16,6 +17,7 @@ interface EnglishTabProps {
   onChangeVocabIndex: (i: number) => void;
   onToggleMastered: (id: string) => void;
   onAddVocab: (card: Omit<VocabCard, 'id' | 'mastered'>) => void;
+  onUpdateVocab: (card: VocabCard) => void;
   onNextPrompt: () => void;
   onAnswerGrammar: (isCorrect: boolean) => void;
   onNextGrammar: () => void;
@@ -34,19 +36,36 @@ export function EnglishTab({
   onChangeVocabIndex,
   onToggleMastered,
   onAddVocab,
+  onUpdateVocab,
   onNextPrompt,
   onAnswerGrammar,
   onNextGrammar,
   onResetGrammar,
   onLogEnglishDrill,
 }: EnglishTabProps) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+
   const [revealed, setRevealed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
+
+  // Add-word modal state
   const [newWord, setNewWord] = useState('');
   const [newPos, setNewPos] = useState('Adjective');
+  const [newIpa, setNewIpa] = useState('');
   const [newMeaning, setNewMeaning] = useState('');
   const [newExample, setNewExample] = useState('');
   const [newUpgrade, setNewUpgrade] = useState('');
+  const [newAudioUrl, setNewAudioUrl] = useState('');
+  const [newSynonyms, setNewSynonyms] = useState<string[]>([]);
+  const [modalLookupLoading, setModalLookupLoading] = useState(false);
+  const [modalLookupError, setModalLookupError] = useState('');
+
+  // Quick dictionary lookup bar state
+  const [searchWord, setSearchWord] = useState('');
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchError, setSearchError] = useState('');
+  const [searchResult, setSearchResult] = useState<DictionaryLookupResult | null>(null);
+  const [enrichingCard, setEnrichingCard] = useState(false);
 
   const [pickedOpt, setPickedOpt] = useState<number | null>(null);
   const [speakSecs, setSpeakSecs] = useState(120);
@@ -81,14 +100,112 @@ export function EnglishTab({
   const prompt = SPEAKING_PROMPTS[promptIndex % SPEAKING_PROMPTS.length];
   const drill = GRAMMAR_DRILLS[grammarIndex % GRAMMAR_DRILLS.length];
 
-  const speakWord = () => {
-    if (!currentCard || !('speechSynthesis' in window)) return;
+  const playPronunciation = (word: string, audioUrl?: string, example?: string) => {
+    if (audioUrl) {
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      const audio = new Audio(audioUrl);
+      audioRef.current = audio;
+      audio.play().catch(() => {
+        fallbackSpeak(word, example);
+      });
+      return;
+    }
+    fallbackSpeak(word, example);
+  };
+
+  const fallbackSpeak = (word: string, example?: string) => {
+    if (!('speechSynthesis' in window)) return;
     window.speechSynthesis.cancel();
-    const text = revealed ? `${currentCard.word}. ${currentCard.example}` : currentCard.word;
-    const utter = new SpeechSynthesisUtterance(text);
+    const utter = new SpeechSynthesisUtterance(example ? `${word}. ${example}` : word);
     utter.lang = 'en-US';
     utter.rate = 0.95;
     window.speechSynthesis.speak(utter);
+  };
+
+  const handleQuickLookup = async (e: FormEvent) => {
+    e.preventDefault();
+    const clean = searchWord.trim();
+    if (!clean) return;
+    setSearchLoading(true);
+    setSearchError('');
+    try {
+      const res = await lookupDictionaryWord(clean);
+      setSearchResult(res);
+    } catch (err) {
+      setSearchResult(null);
+      setSearchError(err instanceof Error ? err.message : 'Dictionary lookup failed.');
+    } finally {
+      setSearchLoading(false);
+    }
+  };
+
+  const handleSaveLookupResult = (res: DictionaryLookupResult) => {
+    onAddVocab({
+      word: res.word.charAt(0).toUpperCase() + res.word.slice(1),
+      pos: res.partOfSpeech ? res.partOfSpeech.charAt(0).toUpperCase() + res.partOfSpeech.slice(1) : 'Word',
+      ipa: res.phonetic,
+      meaning: res.meaning,
+      example: res.example,
+      upgrade: res.synonyms.length ? `Synonyms: ${res.synonyms.slice(0, 4).join(', ')}` : '',
+      audioUrl: res.audioUrl || undefined,
+      synonyms: res.synonyms.length ? res.synonyms : undefined,
+    });
+    setSearchResult(null);
+    setSearchWord('');
+    setRevealed(true);
+  };
+
+  const handleModalLookup = async () => {
+    const clean = newWord.trim();
+    if (!clean) {
+      setModalLookupError('Type a word first.');
+      return;
+    }
+    setModalLookupLoading(true);
+    setModalLookupError('');
+    try {
+      const res = await lookupDictionaryWord(clean);
+      setNewWord(res.word.charAt(0).toUpperCase() + res.word.slice(1));
+      if (res.partOfSpeech) {
+        const cap = res.partOfSpeech.charAt(0).toUpperCase() + res.partOfSpeech.slice(1);
+        setNewPos(cap);
+      }
+      setNewIpa(res.phonetic);
+      if (res.meaning) setNewMeaning(res.meaning);
+      if (res.example) setNewExample(res.example);
+      if (res.synonyms.length && !newUpgrade) {
+        setNewUpgrade(`Synonyms: ${res.synonyms.slice(0, 4).join(', ')}`);
+      }
+      setNewAudioUrl(res.audioUrl);
+      setNewSynonyms(res.synonyms);
+    } catch (err) {
+      setModalLookupError(err instanceof Error ? err.message : 'Lookup failed.');
+    } finally {
+      setModalLookupLoading(false);
+    }
+  };
+
+  const handleEnrichCurrentCard = async () => {
+    if (!currentCard) return;
+    setEnrichingCard(true);
+    try {
+      const res = await lookupDictionaryWord(currentCard.word);
+      onUpdateVocab({
+        ...currentCard,
+        ipa: currentCard.ipa || res.phonetic,
+        audioUrl: res.audioUrl || currentCard.audioUrl,
+        synonyms: res.synonyms.length ? res.synonyms : currentCard.synonyms,
+      });
+      if (res.audioUrl) {
+        playPronunciation(currentCard.word, res.audioUrl);
+      }
+    } catch {
+      fallbackSpeak(currentCard.word, revealed ? currentCard.example : undefined);
+    } finally {
+      setEnrichingCard(false);
+    }
   };
 
   const handleAddVocab = (e: FormEvent) => {
@@ -97,15 +214,21 @@ export function EnglishTab({
     onAddVocab({
       word: newWord.trim(),
       pos: newPos,
-      ipa: '',
+      ipa: newIpa.trim(),
       meaning: newMeaning.trim(),
       example: newExample.trim(),
       upgrade: newUpgrade.trim(),
+      audioUrl: newAudioUrl || undefined,
+      synonyms: newSynonyms.length ? newSynonyms : undefined,
     });
     setNewWord('');
+    setNewIpa('');
     setNewMeaning('');
     setNewExample('');
     setNewUpgrade('');
+    setNewAudioUrl('');
+    setNewSynonyms([]);
+    setModalLookupError('');
     setModalOpen(false);
     setRevealed(true);
   };
@@ -117,6 +240,76 @@ export function EnglishTab({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       <div className="lg:col-span-7 space-y-4 min-w-0">
+        {/* Live Dictionary Search */}
+        <div className="surface-card p-4 space-y-3">
+          <div>
+            <h2 className="text-base font-semibold">Live Dictionary &amp; Pronunciation Lookup</h2>
+            <p className="text-xs text-[var(--muted)]">
+              Search any English word via the Free Dictionary API for IPA, real audio, definitions, and examples.
+            </p>
+          </div>
+          <form onSubmit={(e) => void handleQuickLookup(e)} className="flex gap-2">
+            <input
+              type="search"
+              className="field-input flex-1"
+              value={searchWord}
+              onChange={(e) => setSearchWord(e.target.value)}
+              placeholder="Look up any word (e.g., ephemeral, ubiquitous, succinct)..."
+              aria-label="Dictionary word search"
+            />
+            <button type="submit" className="btn-primary text-xs shrink-0" disabled={searchLoading}>
+              {searchLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />}
+              Lookup
+            </button>
+          </form>
+
+          {searchError && (
+            <p role="alert" className="text-xs text-[var(--error)]">{searchError}</p>
+          )}
+
+          {searchResult && (
+            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3.5 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-base font-semibold capitalize">{searchResult.word}</span>
+                  {searchResult.phonetic && (
+                    <span className="font-mono text-[var(--muted)]">{searchResult.phonetic}</span>
+                  )}
+                  {searchResult.partOfSpeech && (
+                    <span className="badge badge-primary">{searchResult.partOfSpeech}</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    className="btn-ghost text-xs"
+                    onClick={() => playPronunciation(searchResult.word, searchResult.audioUrl, searchResult.example)}
+                  >
+                    <Volume2 className="w-3.5 h-3.5" />
+                    {searchResult.audioUrl ? 'Play Audio' : 'Speak'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-primary text-xs"
+                    onClick={() => handleSaveLookupResult(searchResult)}
+                  >
+                    <Plus className="w-3.5 h-3.5" /> Save to Deck
+                  </button>
+                </div>
+              </div>
+              <p className="text-sm">{searchResult.meaning}</p>
+              {searchResult.example && (
+                <p className="italic text-[var(--muted)]">&ldquo;{searchResult.example}&rdquo;</p>
+              )}
+              {searchResult.synonyms.length > 0 && (
+                <p className="text-[var(--muted)]">
+                  <strong>Synonyms:</strong> {searchResult.synonyms.join(', ')}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+
         {/* Flashcard Deck */}
         <div className="surface-card p-4 sm:p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -164,9 +357,12 @@ export function EnglishTab({
                   <span className="text-xs text-[var(--muted)]">{currentCard.pos}</span>
                 </div>
 
-                <div className="text-center space-y-1 py-2">
-                  <p className="text-2xl font-semibold tracking-tight">{currentCard.word}</p>
+                <div className="text-center space-y-1.5 py-3">
+                  <p className="font-dot text-3xl sm:text-4xl font-bold tracking-wider uppercase">{currentCard.word}</p>
                   {currentCard.ipa && <p className="text-xs text-[var(--muted)] font-mono">{currentCard.ipa}</p>}
+                  {currentCard.audioUrl && (
+                    <span className="badge badge-warning text-[10px] mt-1">● HD Audio</span>
+                  )}
                 </div>
 
                 {revealed ? (
@@ -174,6 +370,11 @@ export function EnglishTab({
                     <p><strong>Meaning:</strong> {currentCard.meaning}</p>
                     {currentCard.example && <p className="text-[var(--muted)] italic">&ldquo;{currentCard.example}&rdquo;</p>}
                     {currentCard.upgrade && <span className="badge badge-primary">{currentCard.upgrade}</span>}
+                    {currentCard.synonyms && currentCard.synonyms.length > 0 && (
+                      <p className="text-xs text-[var(--muted)]">
+                        <strong>Synonyms:</strong> {currentCard.synonyms.join(', ')}
+                      </p>
+                    )}
                   </div>
                 ) : (
                   <div className="text-center">
@@ -210,8 +411,21 @@ export function EnglishTab({
               </button>
             </div>
             <div className="flex items-center gap-2">
-              <button type="button" className="btn-ghost" onClick={speakWord} disabled={!currentCard}>
-                <Volume2 className="w-4 h-4" /> Listen
+              <button
+                type="button"
+                className="btn-ghost"
+                disabled={!currentCard || enrichingCard}
+                onClick={() => {
+                  if (!currentCard) return;
+                  if (currentCard.audioUrl) {
+                    playPronunciation(currentCard.word, currentCard.audioUrl);
+                  } else {
+                    void handleEnrichCurrentCard();
+                  }
+                }}
+              >
+                {enrichingCard ? <Loader2 className="w-4 h-4 animate-spin" /> : <Volume2 className="w-4 h-4" />}
+                Listen
               </button>
               <button
                 type="button"
@@ -242,7 +456,10 @@ export function EnglishTab({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-lg font-semibold tabular">{mm}:{ss}</span>
+            <span className="font-dot text-2xl font-bold tabular tracking-wider inline-flex items-center gap-2">
+              {speakRunning && <span className="ndot ndot-live" aria-hidden="true" />}
+              {mm}:{ss}
+            </span>
             <button
               type="button"
               className="btn-secondary text-xs"
@@ -432,21 +649,43 @@ export function EnglishTab({
 
       <Modal open={modalOpen} title="Add Vocabulary Word" onClose={() => setModalOpen(false)}>
         <form onSubmit={handleAddVocab} className="space-y-3">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <div>
-              <label htmlFor="v-word" className="block text-xs text-[var(--muted)] mb-1">Word or Phrase</label>
-              <input id="v-word" className="field-input" value={newWord} onChange={(e) => setNewWord(e.target.value)} required placeholder="e.g., Idempotent" />
+          <div>
+            <label htmlFor="v-word" className="block text-xs text-[var(--muted)] mb-1">Word or Phrase</label>
+            <div className="flex gap-2">
+              <input
+                id="v-word"
+                className="field-input flex-1"
+                value={newWord}
+                onChange={(e) => setNewWord(e.target.value)}
+                required
+                placeholder="e.g., Idempotent"
+              />
+              <button
+                type="button"
+                className="btn-secondary text-xs shrink-0"
+                onClick={() => void handleModalLookup()}
+                disabled={modalLookupLoading}
+              >
+                {modalLookupLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />}
+                Auto-fill
+              </button>
             </div>
+            {modalLookupError && (
+              <p className="text-xs text-[var(--error)] mt-1">{modalLookupError}</p>
+            )}
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
             <div>
               <label htmlFor="v-pos" className="block text-xs text-[var(--muted)] mb-1">Part of Speech</label>
-              <select id="v-pos" className="field-input" value={newPos} onChange={(e) => setNewPos(e.target.value)}>
-                <option value="Adjective">Adjective</option>
-                <option value="Verb">Verb</option>
-                <option value="Noun">Noun</option>
-                <option value="Phrase">Phrase</option>
-              </select>
+              <input id="v-pos" className="field-input" value={newPos} onChange={(e) => setNewPos(e.target.value)} placeholder="Adjective" />
+            </div>
+            <div>
+              <label htmlFor="v-ipa" className="block text-xs text-[var(--muted)] mb-1">Phonetic (IPA)</label>
+              <input id="v-ipa" className="field-input font-mono text-xs" value={newIpa} onChange={(e) => setNewIpa(e.target.value)} placeholder="/præɡˈmætɪk/" />
             </div>
           </div>
+
           <div>
             <label htmlFor="v-meaning" className="block text-xs text-[var(--muted)] mb-1">Simple Meaning</label>
             <input id="v-meaning" className="field-input" value={newMeaning} onChange={(e) => setNewMeaning(e.target.value)} required />
@@ -456,9 +695,23 @@ export function EnglishTab({
             <textarea id="v-example" rows={2} className="field-input" value={newExample} onChange={(e) => setNewExample(e.target.value)} />
           </div>
           <div>
-            <label htmlFor="v-upgrade" className="block text-xs text-[var(--muted)] mb-1">Upgrade tip (optional)</label>
+            <label htmlFor="v-upgrade" className="block text-xs text-[var(--muted)] mb-1">Upgrade tip / synonyms (optional)</label>
             <input id="v-upgrade" className="field-input" value={newUpgrade} onChange={(e) => setNewUpgrade(e.target.value)} />
           </div>
+
+          {newAudioUrl && (
+            <div className="flex items-center justify-between rounded-lg bg-[var(--bg)] border border-[var(--border-subtle)] px-3 py-2 text-xs">
+              <span className="text-[var(--success)] font-medium">Pronunciation audio attached</span>
+              <button
+                type="button"
+                className="btn-ghost text-xs py-1"
+                onClick={() => playPronunciation(newWord, newAudioUrl)}
+              >
+                <Volume2 className="w-3.5 h-3.5" /> Preview
+              </button>
+            </div>
+          )}
+
           <div className="flex justify-end gap-2 pt-2">
             <button type="button" className="btn-secondary" onClick={() => setModalOpen(false)}>Cancel</button>
             <button type="submit" className="btn-primary">Add Word</button>

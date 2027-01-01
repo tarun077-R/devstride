@@ -1,0 +1,420 @@
+import { useCallback, useEffect, useState } from 'react';
+import type {
+  AppState,
+  InterviewQuestion,
+  JournalEntry,
+  MasteryStatus,
+  Priority,
+  RoadmapItem,
+  TabId,
+  TaskCategory,
+  TaskItem,
+  ToastMessage,
+  VocabCard,
+} from './types';
+import { createDefaultState } from './data/defaultState';
+import { loadInitialState, resetServerState, saveState, type SyncMode } from './api';
+import { calculateStreak, getLocalDateKey, uid } from './utils/dates';
+import { Header } from './components/Header';
+import { TodayTab } from './components/TodayTab';
+import { EnglishTab } from './components/EnglishTab';
+import { InterviewTab } from './components/InterviewTab';
+import { JournalTab } from './components/JournalTab';
+import { ProgressTab } from './components/ProgressTab';
+
+function ensureStat(stats: AppState['dailyStats'], key = getLocalDateKey()) {
+  const existing = stats[key] ?? {
+    focusMins: 0,
+    englishDrills: 0,
+    interviewReviews: 0,
+    tasksCompleted: 0,
+  };
+  return { ...stats, [key]: { ...existing } };
+}
+
+export default function App() {
+  const [state, setState] = useState<AppState>(() => createDefaultState());
+  const [syncMode, setSyncMode] = useState<SyncMode>('local');
+  const [loaded, setLoaded] = useState(false);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [isDark, setIsDark] = useState<boolean>(() =>
+    window.matchMedia?.('(prefers-color-scheme: dark)').matches ?? false
+  );
+
+  const pushToast = useCallback((text: string, variant: ToastMessage['variant'] = 'info') => {
+    const id = uid('toast');
+    setToasts((prev) => [...prev, { id, text, variant }]);
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3600);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    loadInitialState(createDefaultState).then(({ state: initial, mode }) => {
+      if (!active) return;
+      setState(initial);
+      setSyncMode(mode);
+      if (initial.ui.theme === 'dark') setIsDark(true);
+      else if (initial.ui.theme === 'light') setIsDark(false);
+      setLoaded(true);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', isDark);
+  }, [isDark]);
+
+  useEffect(() => {
+    if (!loaded) return;
+    const t = window.setTimeout(() => {
+      void saveState(state, syncMode);
+    }, 200);
+    return () => window.clearTimeout(t);
+  }, [state, syncMode, loaded]);
+
+  const update = useCallback((fn: (prev: AppState) => AppState) => {
+    setState((prev) => fn(prev));
+  }, []);
+
+  const todayKey = getLocalDateKey();
+  const todayStats = state.dailyStats[todayKey] ?? {
+    focusMins: 0,
+    englishDrills: 0,
+    interviewReviews: 0,
+    tasksCompleted: 0,
+  };
+  const streak = calculateStreak(state.dailyStats);
+  const wotd = state.vocab[Math.floor(Date.now() / 86400000) % state.vocab.length];
+
+  const handleToggleTheme = () => {
+    setIsDark((d) => {
+      const next = !d;
+      update((s) => ({ ...s, ui: { ...s.ui, theme: next ? 'dark' : 'light' } }));
+      return next;
+    });
+  };
+
+  const handleSelectTab = (tab: TabId) => {
+    update((s) => ({ ...s, ui: { ...s.ui, activeTab: tab } }));
+  };
+
+  const handleAddTask = (title: string, category: TaskCategory, priority: Priority, mins: number) => {
+    const task: TaskItem = {
+      id: uid('t'),
+      title,
+      category,
+      priority,
+      mins,
+      done: false,
+      notes: '',
+      date: getLocalDateKey(),
+      completedAt: null,
+    };
+    update((s) => ({ ...s, tasks: [task, ...s.tasks] }));
+    pushToast('Task added to your checklist.', 'success');
+  };
+
+  const handleToggleTask = (id: string) => {
+    update((s) => {
+      const target = s.tasks.find((t) => t.id === id);
+      if (!target) return s;
+      const done = !target.done;
+      const dailyStats = ensureStat(s.dailyStats);
+      const today = dailyStats[getLocalDateKey()];
+      if (done) {
+        today.tasksCompleted += 1;
+        pushToast(`Completed: ${target.title}`, 'success');
+      } else if (target.completedAt === getLocalDateKey() && today.tasksCompleted > 0) {
+        today.tasksCompleted -= 1;
+      }
+      return {
+        ...s,
+        dailyStats,
+        tasks: s.tasks.map((t) =>
+          t.id === id ? { ...t, done, completedAt: done ? getLocalDateKey() : null } : t
+        ),
+      };
+    });
+  };
+
+  const handleUpdateTask = (updated: TaskItem) => {
+    update((s) => ({
+      ...s,
+      tasks: s.tasks.map((t) => (t.id === updated.id ? updated : t)),
+    }));
+    pushToast('Task updated.', 'success');
+  };
+
+  const handleDeleteTask = (id: string) => {
+    update((s) => ({ ...s, tasks: s.tasks.filter((t) => t.id !== id) }));
+    pushToast('Task removed.');
+  };
+
+  const handleClearCompleted = () => {
+    const count = state.tasks.filter((t) => t.done).length;
+    if (!count) {
+      pushToast('No completed tasks to clear.');
+      return;
+    }
+    if (!window.confirm(`Clear ${count} completed task${count > 1 ? 's' : ''}?`)) return;
+    update((s) => ({ ...s, tasks: s.tasks.filter((t) => !t.done) }));
+    pushToast(`Cleared ${count} completed task${count > 1 ? 's' : ''}.`, 'success');
+  };
+
+  const handleLogFocus = useCallback((mins: number) => {
+    update((s) => {
+      const dailyStats = ensureStat(s.dailyStats);
+      dailyStats[getLocalDateKey()].focusMins += mins;
+      return { ...s, dailyStats };
+    });
+    pushToast(`Logged +${mins} min focus time.`, 'success');
+  }, [update, pushToast]);
+
+  const handleToggleMastered = (id: string) => {
+    update((s) => {
+      const target = s.vocab.find((v) => v.id === id);
+      if (!target) return s;
+      const nextMastered = !target.mastered;
+      const dailyStats = ensureStat(s.dailyStats);
+      if (nextMastered) {
+        dailyStats[getLocalDateKey()].englishDrills += 1;
+        pushToast(`Mastered "${target.word}"!`, 'success');
+      }
+      return {
+        ...s,
+        dailyStats,
+        vocab: s.vocab.map((v) => (v.id === id ? { ...v, mastered: nextMastered } : v)),
+      };
+    });
+  };
+
+  const handleAddVocab = (card: Omit<VocabCard, 'id' | 'mastered'>) => {
+    update((s) => ({
+      ...s,
+      vocab: [{ ...card, id: uid('v'), mastered: false }, ...s.vocab],
+      ui: { ...s.ui, vocabFilter: 'all', vocabIndex: 0 },
+    }));
+    pushToast(`Added "${card.word}" to your deck.`, 'success');
+  };
+
+  const handleSetQuestionStatus = (id: string, status: MasteryStatus) => {
+    update((s) => {
+      const prev = s.questions.find((q) => q.id === id);
+      const dailyStats = ensureStat(s.dailyStats);
+      if (prev && prev.status !== status) dailyStats[getLocalDateKey()].interviewReviews += 1;
+      return {
+        ...s,
+        dailyStats,
+        questions: s.questions.map((q) => (q.id === id ? { ...q, status } : q)),
+      };
+    });
+  };
+
+  const handleAddQuestion = (q: Omit<InterviewQuestion, 'id' | 'status' | 'notes'>) => {
+    update((s) => ({
+      ...s,
+      questions: [{ ...q, id: uid('q'), status: 'new', notes: '' }, ...s.questions],
+    }));
+    pushToast('Custom interview question saved!', 'success');
+  };
+
+  const handleSaveJournal = (entry: Omit<JournalEntry, 'id'>) => {
+    update((s) => {
+      const idx = s.journal.findIndex((j) => j.date === entry.date);
+      const journal = [...s.journal];
+      if (idx >= 0) journal[idx] = { ...entry, id: journal[idx].id };
+      else journal.unshift({ ...entry, id: uid('j') });
+      const dailyStats = ensureStat(s.dailyStats);
+      dailyStats[getLocalDateKey()].englishDrills += 1;
+      return { ...s, journal, dailyStats };
+    });
+    pushToast('Journal entry saved & English drill counted!', 'success');
+  };
+
+  const handleExport = () => {
+    const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `devstride-backup-${getLocalDateKey()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    pushToast('Backup exported.', 'success');
+  };
+
+  const handleImport = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result)) as Partial<AppState>;
+        if (!parsed || !Array.isArray(parsed.tasks)) throw new Error('Invalid JSON');
+        setState({ ...createDefaultState(), ...parsed });
+        pushToast('Backup imported successfully!', 'success');
+      } catch {
+        pushToast('Invalid backup JSON file.', 'error');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleReset = async () => {
+    if (!window.confirm('Reset all DevStride data back to starter templates?')) return;
+    await resetServerState(syncMode);
+    setState(createDefaultState());
+    pushToast('Workspace reset to starter data.');
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col">
+      <Header
+        activeTab={state.ui.activeTab}
+        onSelectTab={handleSelectTab}
+        streak={streak}
+        isDark={isDark}
+        onToggleTheme={handleToggleTheme}
+        syncMode={syncMode}
+        onExport={handleExport}
+        onImport={handleImport}
+        onReset={() => void handleReset()}
+      />
+
+      <main className="mx-auto w-full max-w-6xl px-4 sm:px-6 py-5 flex-1">
+        <div role="tabpanel" id={`panel-${state.ui.activeTab}`} aria-labelledby={`tab-${state.ui.activeTab}`}>
+          {state.ui.activeTab === 'today' && (
+            <TodayTab
+              tasks={state.tasks}
+              todayStats={todayStats}
+              wotd={wotd}
+              onAddTask={handleAddTask}
+              onToggleTask={handleToggleTask}
+              onUpdateTask={handleUpdateTask}
+              onDeleteTask={handleDeleteTask}
+              onClearCompleted={handleClearCompleted}
+              onLogFocus={handleLogFocus}
+              onGoToEnglish={() => handleSelectTab('english')}
+            />
+          )}
+
+          {state.ui.activeTab === 'english' && (
+            <EnglishTab
+              vocab={state.vocab}
+              vocabFilter={state.ui.vocabFilter}
+              vocabIndex={state.ui.vocabIndex}
+              promptIndex={state.ui.promptIndex}
+              grammarIndex={state.ui.grammarIndex}
+              grammarScore={state.grammarScore}
+              onChangeVocabFilter={(vocabFilter) => update((s) => ({ ...s, ui: { ...s.ui, vocabFilter, vocabIndex: 0 } }))}
+              onChangeVocabIndex={(vocabIndex) => update((s) => ({ ...s, ui: { ...s.ui, vocabIndex } }))}
+              onToggleMastered={handleToggleMastered}
+              onAddVocab={handleAddVocab}
+              onNextPrompt={() => update((s) => ({ ...s, ui: { ...s.ui, promptIndex: s.ui.promptIndex + 1 } }))}
+              onAnswerGrammar={(ok) =>
+                update((s) => {
+                  const dailyStats = ensureStat(s.dailyStats);
+                  dailyStats[getLocalDateKey()].englishDrills += 1;
+                  return {
+                    ...s,
+                    dailyStats,
+                    grammarScore: { correct: s.grammarScore.correct + (ok ? 1 : 0), total: s.grammarScore.total + 1 },
+                  };
+                })
+              }
+              onNextGrammar={() => update((s) => ({ ...s, ui: { ...s.ui, grammarIndex: s.ui.grammarIndex + 1 } }))}
+              onResetGrammar={() => update((s) => ({ ...s, grammarScore: { correct: 0, total: 0 }, ui: { ...s.ui, grammarIndex: 0 } }))}
+              onLogEnglishDrill={() => {
+                update((s) => {
+                  const dailyStats = ensureStat(s.dailyStats);
+                  dailyStats[getLocalDateKey()].englishDrills += 1;
+                  return { ...s, dailyStats };
+                });
+                pushToast('English drill logged for today!', 'success');
+              }}
+            />
+          )}
+
+          {state.ui.activeTab === 'interview' && (
+            <InterviewTab
+              questions={state.questions}
+              onSetStatus={handleSetQuestionStatus}
+              onUpdateNotes={(id, notes) =>
+                update((s) => ({
+                  ...s,
+                  questions: s.questions.map((q) => (q.id === id ? { ...q, notes } : q)),
+                }))
+              }
+              onAddQuestion={handleAddQuestion}
+              onAddQuestionToTasks={(q) =>
+                handleAddTask(
+                  `Study: ${q.title}`,
+                  q.cat === 'OOP & Web' || q.cat === 'Behavioral' ? 'General' : q.cat,
+                  'Medium',
+                  20
+                )
+              }
+            />
+          )}
+
+          {state.ui.activeTab === 'journal' && (
+            <JournalTab
+              entries={state.journal}
+              onSaveEntry={handleSaveJournal}
+              onDeleteEntry={(id) => {
+                update((s) => ({ ...s, journal: s.journal.filter((j) => j.id !== id) }));
+                pushToast('Journal entry deleted.');
+              }}
+              onSendPrioritiesToTasks={(lines) => {
+                lines.forEach((line) => handleAddTask(line, 'General', 'Medium', 25));
+              }}
+            />
+          )}
+
+          {state.ui.activeTab === 'progress' && (
+            <ProgressTab
+              dailyStats={state.dailyStats}
+              vocab={state.vocab}
+              questions={state.questions}
+              roadmap={state.roadmap}
+              onToggleRoadmap={(id) =>
+                update((s) => ({
+                  ...s,
+                  roadmap: s.roadmap.map((r) => (r.id === id ? { ...r, done: !r.done } : r)),
+                }))
+              }
+              onPushRoadmapToTask={(item: RoadmapItem) => {
+                const isEng = /english|vocab|grammar/i.test(item.title);
+                handleAddTask(item.title, isEng ? 'English' : 'DSA', 'High', 30);
+              }}
+            />
+          )}
+        </div>
+      </main>
+
+      {/* Toast Notifications */}
+      <div role="region" aria-label="Notifications" className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs pointer-events-none">
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            className="pointer-events-auto rounded-lg border border-[var(--border)] bg-[var(--card)] px-3.5 py-2.5 text-xs shadow-lg"
+            style={{
+              borderLeftWidth: 3,
+              borderLeftColor:
+                t.variant === 'success'
+                  ? 'var(--success)'
+                  : t.variant === 'error'
+                  ? 'var(--error)'
+                  : t.variant === 'warning'
+                  ? 'var(--warning)'
+                  : 'var(--primary)',
+            }}
+          >
+            {t.text}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

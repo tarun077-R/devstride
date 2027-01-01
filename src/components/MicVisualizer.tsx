@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic } from 'lucide-react';
 
 interface MicVisualizerProps {
   active: boolean;
@@ -7,11 +6,11 @@ interface MicVisualizerProps {
   transcript: string;
 }
 
-const BAR_COUNT = 21; // odd count for clean symmetric center peak
+const SIDE_BARS = 8;
 
 export function MicVisualizer({ active, accent, transcript }: MicVisualizerProps) {
-  const [levels, setLevels] = useState<number[]>(() => new Array(BAR_COUNT).fill(0.14));
-  const [peakPct, setPeakPct] = useState(0);
+  const [sideLevels, setSideLevels] = useState<number[]>(() => new Array(SIDE_BARS).fill(0.18));
+  const [voiceLevel, setVoiceLevel] = useState(0); // 0..100
   const [liveAudio, setLiveAudio] = useState(false);
 
   const rafRef = useRef<number | null>(null);
@@ -21,8 +20,8 @@ export function MicVisualizer({ active, accent, transcript }: MicVisualizerProps
   useEffect(() => {
     if (!active) {
       setLiveAudio(false);
-      setPeakPct(0);
-      setLevels(new Array(BAR_COUNT).fill(0.14));
+      setVoiceLevel(0);
+      setSideLevels(new Array(SIDE_BARS).fill(0.18));
       return;
     }
 
@@ -75,27 +74,24 @@ export function MicVisualizer({ active, accent, transcript }: MicVisualizerProps
           if (cancelled) return;
           analyser.getByteFrequencyData(data);
 
-          // Mirror spectrum symmetrically outward from the center bar
-          const half = Math.floor(BAR_COUNT / 2);
-          const next = new Array<number>(BAR_COUNT);
+          const next = new Array<number>(SIDE_BARS);
           let sum = 0;
-          for (let i = 0; i <= half; i++) {
-            const bin = Math.min(data.length - 1, Math.floor((i / (half + 1)) * (data.length * 0.75)));
-            const norm = Math.max(0.12, Math.min(1, data[bin] / 215));
+          for (let i = 0; i < SIDE_BARS; i++) {
+            const bin = Math.min(data.length - 1, Math.floor((i / SIDE_BARS) * (data.length * 0.75)));
+            const norm = Math.max(0.14, Math.min(1, data[bin] / 210));
             sum += data[bin] / 255;
-            next[half - i] = norm;
-            next[half + i] = norm;
+            next[i] = norm;
           }
 
-          const avgLevel = Math.min(100, Math.round((sum / (half + 1)) * 135));
-          setPeakPct(avgLevel);
-          setLevels(next);
+          const avg = Math.min(100, Math.round((sum / SIDE_BARS) * 145));
+          setVoiceLevel(avg);
+          setSideLevels(next);
           rafRef.current = requestAnimationFrame(tick);
         };
 
         rafRef.current = requestAnimationFrame(tick);
       } catch {
-        // Gracefully fall back to CSS waveform animation if getUserMedia is unavailable
+        // Gracefully fall back to CSS animation when mic stream isn't accessible
         if (!cancelled) setLiveAudio(false);
       }
     };
@@ -110,11 +106,17 @@ export function MicVisualizer({ active, accent, transcript }: MicVisualizerProps
 
   if (!active) return null;
 
-  const haloScale = liveAudio ? 1 + (peakPct / 100) * 0.55 : 1.18;
+  // Dynamic fill height inside the big condenser mic grille (y goes from 90 down to 14)
+  const grilleHeight = 76;
+  const fillPct = liveAudio ? Math.max(12, voiceLevel) : 68;
+  const fillH = (fillPct / 100) * grilleHeight;
+  const fillY = 90 - fillH;
+  const isLoud = liveAudio && voiceLevel > 58;
+  const outerPulseScale = liveAudio ? 1 + (voiceLevel / 100) * 0.42 : 1.2;
 
   return (
     <div
-      className="rounded-2xl border border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] p-4 sm:p-5 space-y-4"
+      className="rounded-2xl border border-[var(--primary)] bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] p-5 space-y-4 overflow-hidden"
       role="status"
       aria-live="polite"
     >
@@ -125,62 +127,157 @@ export function MicVisualizer({ active, accent, transcript }: MicVisualizerProps
           REC // {accent}
         </span>
         <span className="text-[var(--muted)] tabular">
-          {liveAudio ? `LEVEL ${String(peakPct).padStart(2, '0')}%` : 'ANIMATED MIC'}
+          {liveAudio ? `INPUT ${String(voiceLevel).padStart(2, '0')}%` : 'LIVE MIC ACTIVE'}
         </span>
       </div>
 
-      {/* Central Pulsing Mic + Symmetric Equalizer Bars */}
-      <div className="flex flex-col items-center gap-4">
-        <div className="relative flex items-center justify-center w-20 h-20">
-          {/* Outer breathing ring */}
-          <span
-            className={`absolute inset-0 rounded-full border border-[var(--primary)] opacity-45 ${
-              liveAudio ? '' : 'mic-ring-fallback'
-            }`}
-            style={
-              liveAudio
-                ? { transform: `scale(${haloScale})`, transition: 'transform 80ms linear' }
-                : undefined
-            }
-            aria-hidden="true"
-          />
-          {/* Secondary faint glyph ring */}
-          <span
-            className="absolute inset-1.5 rounded-full border border-dashed border-[var(--primary)] opacity-55 mic-ring-spin"
-            aria-hidden="true"
-          />
-          {/* Core red mic button badge */}
-          <span className="relative z-10 flex h-12 w-12 items-center justify-center rounded-full bg-[var(--primary)] text-white shadow-sm">
-            <Mic className="w-5 h-5" aria-hidden="true" />
-          </span>
-        </div>
-
-        {/* 21-Bar Symmetric Equalizer */}
-        <div
-          className="flex items-center justify-center gap-1 sm:gap-1.5 h-12 w-full max-w-sm px-2"
-          aria-hidden="true"
-        >
-          {levels.map((val, idx) => {
-            const distFromCenter = Math.abs(idx - Math.floor(BAR_COUNT / 2));
-            const heightPct = liveAudio ? Math.round(val * 100) : 25;
-            const isPeak = liveAudio && val > 0.62;
-            const isCenterZone = distFromCenter <= 3;
-
+      {/* Big Realistic Studio Condenser Mic + Side Waveforms */}
+      <div className="relative flex items-center justify-center gap-4 sm:gap-7 py-2">
+        {/* Left Equalizer Bars */}
+        <div className="hidden sm:flex items-center gap-1.5 h-24" aria-hidden="true">
+          {[...sideLevels].reverse().map((val, idx) => {
+            const peak = liveAudio && val > 0.6;
             return (
               <span
-                key={idx}
-                className={`w-1.5 sm:w-2 rounded-full ${liveAudio ? '' : 'mic-eq-fallback'}`}
+                key={`l_${idx}`}
+                className={`w-1.5 rounded-full ${liveAudio ? '' : 'mic-eq-fallback'}`}
                 style={{
-                  height: liveAudio ? `${Math.max(14, heightPct)}%` : undefined,
-                  minHeight: '6px',
-                  background: isPeak
-                    ? 'var(--primary)'
-                    : isCenterZone
-                    ? 'var(--fg)'
-                    : 'var(--muted)',
-                  opacity: liveAudio ? (isPeak ? 1 : 0.4 + val * 0.6) : undefined,
+                  height: liveAudio ? `${Math.max(16, Math.round(val * 100))}%` : undefined,
+                  minHeight: '8px',
+                  background: peak ? 'var(--primary)' : 'var(--fg)',
+                  opacity: liveAudio ? (peak ? 1 : 0.32 + val * 0.58) : undefined,
                   transition: liveAudio ? 'height 70ms linear, background-color 120ms ease' : undefined,
-                  animationDelay: liveAudio ? undefined : `${distFromCenter * 0.08}s`,
+                  animationDelay: liveAudio ? undefined : `${(SIDE_BARS - idx) * 0.08}s`,
+                }}
+              />
+            );
+          })}
+        </div>
+
+        {/* Center Big Studio Condenser Mic SVG */}
+        <div className="relative flex items-center justify-center w-40 h-44 shrink-0">
+          {/* Expanding Sonar / Glyph Soundwave Rings centered on mic capsule */}
+          <span
+            className="absolute top-1 left-1/2 -translate-x-1/2 w-28 h-28 rounded-full border border-[var(--primary)] mic-wave-ring"
+            aria-hidden="true"
+          />
+          <span
+            className="absolute top-1 left-1/2 -translate-x-1/2 w-28 h-28 rounded-full border border-[var(--primary)] mic-wave-ring-delay"
+            aria-hidden="true"
+          />
+          {liveAudio && (
+            <span
+              className="absolute top-1 left-1/2 -translate-x-1/2 w-28 h-28 rounded-full border-2 border-[var(--primary)] opacity-35"
+              style={{
+                transform: `translateX(-50%) scale(${outerPulseScale.toFixed(3)})`,
+                transition: 'transform 75ms linear',
+              }}
+              aria-hidden="true"
+            />
+          )}
+
+          <svg
+            viewBox="0 0 140 168"
+            className="relative z-10 w-36 h-44"
+            role="img"
+            aria-label="Active studio microphone responding to your voice"
+          >
+            <defs>
+              {/* Clip path matching the rounded studio mic head */}
+              <clipPath id="big-mic-head-clip">
+                <rect x="44" y="14" width="52" height="76" rx="26" />
+              </clipPath>
+              {/* Authentic Nothing-style circular dot-matrix mesh */}
+              <pattern id="mic-mesh-dots" width="7" height="7" patternUnits="userSpaceOnUse">
+                <circle cx="3.5" cy="3.5" r="1.35" fill="var(--bg)" opacity="0.78" />
+              </pattern>
+              {/* Vertical VU meter glow gradient inside the grille */}
+              <linearGradient id="mic-vu-grad" x1="0" y1="1" x2="0" y2="0">
+                <stop offset="0%" stopColor={isLoud ? '#d71921' : 'var(--fg)'} stopOpacity="0.92" />
+                <stop offset="65%" stopColor="#d71921" stopOpacity="0.95" />
+                <stop offset="100%" stopColor="#ff3b30" stopOpacity="1" />
+              </linearGradient>
+            </defs>
+
+            {/* Mic Head Outer Capsule */}
+            <rect
+              x="40"
+              y="10"
+              width="60"
+              height="84"
+              rx="30"
+              fill="var(--card)"
+              stroke={isLoud ? '#d71921' : 'var(--fg)'}
+              strokeWidth="2.5"
+            />
+
+            {/* Grille Inner Cavity */}
+            <rect x="44" y="14" width="52" height="76" rx="26" fill="var(--surface)" />
+
+            {/* Live Rising VU Audio Fill inside the Mic Capsule */}
+            <g clipPath="url(#big-mic-head-clip)">
+              <rect
+                x="44"
+                y={fillY}
+                width="52"
+                height={fillH}
+                fill="url(#mic-vu-grad)"
+                className={liveAudio ? '' : 'mic-grille-fill-fallback'}
+                style={
+                  liveAudio
+                    ? { transition: 'y 75ms linear, height 75ms linear' }
+                    : undefined
+                }
+              />
+              {/* Dotted mesh overlay punched over the rising glow */}
+              <rect x="44" y="14" width="52" height="76" fill="url(#mic-mesh-dots)" />
+              {/* Center horizontal metallic seam band */}
+              <line x1="42" y1="53" x2="98" y2="53" stroke="var(--fg)" strokeWidth="2" opacity="0.35" />
+            </g>
+
+            {/* Lower Mic Body Collar + Recording LED */}
+            <rect x="44" y="90" width="52" height="22" rx="6" fill="var(--card)" stroke="var(--border)" strokeWidth="2" />
+            <circle cx="70" cy="101" r="3.5" fill="#d71921" className="ndot-live" />
+            <line x1="53" y1="101" x2="60" y2="101" stroke="var(--muted)" strokeWidth="1.5" strokeLinecap="round" />
+            <line x1="80" y1="101" x2="87" y2="101" stroke="var(--muted)" strokeWidth="1.5" strokeLinecap="round" />
+
+            {/* Industrial U-Shape Yoke Mount */}
+            <path
+              d="M27 64 V88 C27 113 46 128 70 128 C94 128 113 113 113 88 V64"
+              fill="none"
+              stroke="var(--fg)"
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+
+            {/* Side Thumbscrew Knobs */}
+            <rect x="19" y="61" width="12" height="9" rx="3" fill="var(--fg)" />
+            <rect x="109" y="61" width="12" height="9" rx="3" fill="var(--fg)" />
+            <line x1="31" y1="65.5" x2="40" y2="65.5" stroke="var(--fg)" strokeWidth="3" />
+            <line x1="100" y1="65.5" x2="109" y2="65.5" stroke="var(--fg)" strokeWidth="3" />
+
+            {/* Stand Neck & Heavy Desk Base */}
+            <rect x="66" y="128" width="8" height="22" fill="var(--fg)" />
+            <rect x="34" y="149" width="72" height="8" rx="4" fill="var(--fg)" />
+            <rect x="52" y="145" width="36" height="4" rx="2" fill="var(--muted)" />
+          </svg>
+        </div>
+
+        {/* Right Equalizer Bars */}
+        <div className="hidden sm:flex items-center gap-1.5 h-24" aria-hidden="true">
+          {sideLevels.map((val, idx) => {
+            const peak = liveAudio && val > 0.6;
+            return (
+              <span
+                key={`r_${idx}`}
+                className={`w-1.5 rounded-full ${liveAudio ? '' : 'mic-eq-fallback'}`}
+                style={{
+                  height: liveAudio ? `${Math.max(16, Math.round(val * 100))}%` : undefined,
+                  minHeight: '8px',
+                  background: peak ? 'var(--primary)' : 'var(--fg)',
+                  opacity: liveAudio ? (peak ? 1 : 0.32 + val * 0.58) : undefined,
+                  transition: liveAudio ? 'height 70ms linear, background-color 120ms ease' : undefined,
+                  animationDelay: liveAudio ? undefined : `${idx * 0.08}s`,
                 }}
               />
             );

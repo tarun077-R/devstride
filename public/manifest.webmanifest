@@ -1,0 +1,20 @@
+{
+  "name": "DEVSTRIDE // OS",
+  "short_name": "DevStride",
+  "description": "Minimalist workspace for daily tasks, developer English fluency, pronunciation practice, and SDE interview prep.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "categories": ["productivity", "education", "developer"],
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

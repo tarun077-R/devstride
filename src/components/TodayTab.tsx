@@ -10,6 +10,8 @@ interface TodayTabProps {
   dismissedRolloverDate: string | null;
   todayStats: DailyStat;
   wotd: VocabCard | undefined;
+  dueQuestionsCount?: number;
+  dueVocabCount?: number;
   onAddTask: (title: string, category: TaskCategory, priority: Priority, mins: number) => void;
   onToggleTask: (id: string) => void;
   onUpdateTask: (task: TaskItem) => void;
@@ -22,6 +24,7 @@ interface TodayTabProps {
   onDeleteHabit: (id: string) => void;
   onLogFocus: (mins: number, taskId?: string) => void;
   onGoToEnglish: () => void;
+  onGoToInterview?: () => void;
 }
 
 const CATEGORIES: TaskCategory[] = ['DSA', 'System Design', 'Core CS', 'English', 'Project', 'General'];
@@ -78,6 +81,8 @@ export function TodayTab({
   dismissedRolloverDate,
   todayStats,
   wotd,
+  dueQuestionsCount = 0,
+  dueVocabCount = 0,
   onAddTask,
   onToggleTask,
   onUpdateTask,
@@ -90,6 +95,7 @@ export function TodayTab({
   onDeleteHabit,
   onLogFocus,
   onGoToEnglish,
+  onGoToInterview,
 }: TodayTabProps) {
   const todayKey = getLocalDateKey();
   const last7Keys = getLast7DateKeys();
@@ -592,6 +598,32 @@ export function TodayTab({
                 aria-label="Log 5 minutes focus"
               >
                 +5m
+              </button>
+            </div>
+          </div>
+
+          {/* Morning Briefing / Due Today Queue */}
+          <div className="surface-card p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="font-mono-label text-[var(--muted)]">// Review Queue</p>
+              <span className="badge badge-warning tabular">{dueQuestionsCount + dueVocabCount} due</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-left hover:border-[var(--fg)] transition-colors cursor-pointer"
+                onClick={onGoToInterview}
+              >
+                <span className="font-dot text-2xl font-bold tabular block">{String(dueQuestionsCount).padStart(2, '0')}</span>
+                <span className="font-mono-label text-[var(--muted)]">Q&amp;As Due</span>
+              </button>
+              <button
+                type="button"
+                className="rounded-xl border border-[var(--border)] bg-[var(--bg)] p-2.5 text-left hover:border-[var(--fg)] transition-colors cursor-pointer"
+                onClick={onGoToEnglish}
+              >
+                <span className="font-dot text-2xl font-bold tabular block">{String(dueVocabCount).padStart(2, '0')}</span>
+                <span className="font-mono-label text-[var(--muted)]">Words Due</span>
               </button>
             </div>
           </div>

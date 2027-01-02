@@ -28,6 +28,13 @@ export interface HabitItem {
   completedDates: string[];
 }
 
+export interface SrsMeta {
+  ease: number;
+  intervalDays: number;
+  reps: number;
+  nextReviewDate: string;
+}
+
 export interface VocabCard {
   id: string;
   word: string;
@@ -39,6 +46,7 @@ export interface VocabCard {
   audioUrl?: string;
   synonyms?: string[];
   mastered: boolean;
+  srs?: SrsMeta;
 }
 
 export interface DictionaryDefinition {
@@ -108,6 +116,7 @@ export interface InterviewQuestion {
   code: string;
   tip: string;
   notes: string;
+  srs?: SrsMeta;
 }
 
 export interface RoadmapItem {

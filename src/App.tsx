@@ -15,6 +15,7 @@ import type {
 import { createDefaultState } from './data/defaultState';
 import { loadInitialState, resetServerState, saveState, type SyncMode } from './api';
 import { calculateStreak, getLocalDateKey, uid } from './utils/dates';
+import { computeNextReview, isDueToday, type ReviewGrade } from './utils/spacedRepetition';
 import { Header } from './components/Header';
 import { TodayTab } from './components/TodayTab';
 import { EnglishTab } from './components/EnglishTab';
@@ -333,15 +334,39 @@ export default function App() {
     }));
   };
 
+  const handleReviewQuestion = (id: string, grade: ReviewGrade) => {
+    const today = getLocalDateKey();
+    update((s) => {
+      const target = s.questions.find((q) => q.id === id);
+      if (!target) return s;
+      const nextSrs = computeNextReview(target.srs, grade, today);
+      const nextStatus: MasteryStatus =
+        grade === 'again' ? 'new' : grade === 'good' ? 'reviewing' : 'confident';
+      const dailyStats = ensureStat(s.dailyStats);
+      dailyStats[today].interviewReviews += 1;
+      pushToast(`Next review in ${nextSrs.intervalDays}d (${nextSrs.nextReviewDate}).`, 'success');
+      return {
+        ...s,
+        dailyStats,
+        questions: s.questions.map((q) =>
+          q.id === id ? { ...q, status: nextStatus, srs: nextSrs } : q
+        ),
+      };
+    });
+  };
+
   const handleSetQuestionStatus = (id: string, status: MasteryStatus) => {
     update((s) => {
       const prev = s.questions.find((q) => q.id === id);
       const dailyStats = ensureStat(s.dailyStats);
       if (prev && prev.status !== status) dailyStats[getLocalDateKey()].interviewReviews += 1;
+      const grade: ReviewGrade = status === 'confident' ? 'easy' : status === 'reviewing' ? 'good' : 'again';
       return {
         ...s,
         dailyStats,
-        questions: s.questions.map((q) => (q.id === id ? { ...q, status } : q)),
+        questions: s.questions.map((q) =>
+          q.id === id ? { ...q, status, srs: computeNextReview(q.srs, grade) } : q
+        ),
       };
     });
   };
@@ -423,6 +448,8 @@ export default function App() {
               dismissedRolloverDate={state.dismissedRolloverDate}
               todayStats={todayStats}
               wotd={wotd}
+              dueQuestionsCount={state.questions.filter((q) => isDueToday(q.srs)).length}
+              dueVocabCount={state.vocab.filter((v) => !v.mastered && isDueToday(v.srs)).length}
               onAddTask={handleAddTask}
               onToggleTask={handleToggleTask}
               onUpdateTask={handleUpdateTask}
@@ -435,6 +462,7 @@ export default function App() {
               onDeleteHabit={handleDeleteHabit}
               onLogFocus={handleLogFocus}
               onGoToEnglish={() => handleSelectTab('english')}
+              onGoToInterview={() => handleSelectTab('interview')}
             />
           )}
 
@@ -493,6 +521,7 @@ export default function App() {
             <InterviewTab
               questions={state.questions}
               onSetStatus={handleSetQuestionStatus}
+              onReviewQuestion={handleReviewQuestion}
               onUpdateNotes={(id, notes) =>
                 update((s) => ({
                   ...s,

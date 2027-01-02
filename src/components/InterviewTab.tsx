@@ -2,11 +2,18 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { Plus, Shuffle } from 'lucide-react';
 import type { Difficulty, InterviewQuestion, MasteryStatus, QuestionCategory } from '../types';
 import { DSA_PATTERNS } from '../data/drills';
+import {
+  computeNextReview,
+  formatIntervalLabel,
+  isDueToday,
+  type ReviewGrade,
+} from '../utils/spacedRepetition';
 import { Modal } from './Modal';
 
 interface InterviewTabProps {
   questions: InterviewQuestion[];
   onSetStatus: (id: string, status: MasteryStatus) => void;
+  onReviewQuestion: (id: string, grade: ReviewGrade) => void;
   onUpdateNotes: (id: string, notes: string) => void;
   onAddQuestion: (q: Omit<InterviewQuestion, 'id' | 'status' | 'notes'>) => void;
   onAddQuestionToTasks: (q: InterviewQuestion) => void;
@@ -37,6 +44,7 @@ function renderInlineMarkdown(text: string): ReactNode[] {
 export function InterviewTab({
   questions,
   onSetStatus,
+  onReviewQuestion,
   onUpdateNotes,
   onAddQuestion,
   onAddQuestionToTasks,
@@ -44,6 +52,7 @@ export function InterviewTab({
   const [cat, setCat] = useState<'All' | QuestionCategory>('All');
   const [diff, setDiff] = useState<'All' | Difficulty>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | MasteryStatus>('All');
+  const [dueOnly, setDueOnly] = useState(false);
   const [search, setSearch] = useState('');
 
   const [mockMode, setMockMode] = useState(false);
@@ -73,7 +82,10 @@ export function InterviewTab({
     return () => window.clearInterval(id);
   }, [mockRunning]);
 
+  const dueCount = questions.filter((q) => isDueToday(q.srs)).length;
+
   const filtered = questions.filter((q) => {
+    if (dueOnly && !isDueToday(q.srs)) return false;
     if (cat !== 'All' && q.cat !== cat) return false;
     if (diff !== 'All' && q.diff !== diff) return false;
     if (statusFilter !== 'All' && q.status !== statusFilter) return false;
@@ -92,7 +104,8 @@ export function InterviewTab({
       setMockQId(null);
       return;
     }
-    const pool = filtered.filter((q) => q.status !== 'confident');
+    const duePool = filtered.filter((q) => isDueToday(q.srs));
+    const pool = duePool.length ? duePool : filtered.filter((q) => q.status !== 'confident');
     const src = pool.length ? pool : filtered;
     const others = src.filter((q) => q.id !== mockQId);
     const next = (others.length ? others : src)[Math.floor(Math.random() * (others.length || src.length))];
@@ -179,6 +192,14 @@ export function InterviewTab({
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+          <button
+            type="button"
+            className="chip"
+            aria-pressed={dueOnly}
+            onClick={() => setDueOnly((d) => !d)}
+          >
+            Due Today ({dueCount})
+          </button>
           {CATS.map((c) => (
             <button key={c} type="button" className="chip" aria-pressed={cat === c} onClick={() => setCat(c)}>
               {c}
@@ -197,6 +218,11 @@ export function InterviewTab({
                 <div className="flex items-center gap-2">
                   <span className="badge badge-primary">{mockQ.cat}</span>
                   <span className="badge badge-neutral">{mockQ.diff}</span>
+                  {isDueToday(mockQ.srs) ? (
+                    <span className="badge badge-warning">Due</span>
+                  ) : mockQ.srs?.nextReviewDate ? (
+                    <span className="badge badge-neutral tabular">Next {mockQ.srs.nextReviewDate}</span>
+                  ) : null}
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="font-dot text-xl font-bold tabular tracking-wider inline-flex items-center gap-1.5">
@@ -231,10 +257,37 @@ export function InterviewTab({
                     </p>
                   )}
                   <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-[var(--border-subtle)]">
-                    <span className="text-xs text-[var(--muted)]">Rate your recall:</span>
-                    <button type="button" className="btn-secondary text-xs" onClick={() => { onSetStatus(mockQ.id, 'new'); pickNextMock(); }}>Again</button>
-                    <button type="button" className="btn-secondary text-xs" onClick={() => { onSetStatus(mockQ.id, 'reviewing'); pickNextMock(); }}>Reviewing</button>
-                    <button type="button" className="btn-primary text-xs" onClick={() => { onSetStatus(mockQ.id, 'confident'); pickNextMock(); }}>Confident</button>
+                    <span className="text-xs text-[var(--muted)]">SM-2 recall:</span>
+                    <button
+                      type="button"
+                      className="btn-secondary text-xs"
+                      onClick={() => {
+                        onReviewQuestion(mockQ.id, 'again');
+                        pickNextMock();
+                      }}
+                    >
+                      Again ({formatIntervalLabel(computeNextReview(mockQ.srs, 'again').intervalDays)})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-secondary text-xs"
+                      onClick={() => {
+                        onReviewQuestion(mockQ.id, 'good');
+                        pickNextMock();
+                      }}
+                    >
+                      Good ({formatIntervalLabel(computeNextReview(mockQ.srs, 'good').intervalDays)})
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-primary text-xs"
+                      onClick={() => {
+                        onReviewQuestion(mockQ.id, 'easy');
+                        pickNextMock();
+                      }}
+                    >
+                      Easy ({formatIntervalLabel(computeNextReview(mockQ.srs, 'easy').intervalDays)})
+                    </button>
                   </div>
                 </div>
               )}

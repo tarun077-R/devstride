@@ -164,14 +164,69 @@ export default function App() {
     pushToast(`Cleared ${count} completed task${count > 1 ? 's' : ''}.`, 'success');
   };
 
-  const handleLogFocus = useCallback((mins: number) => {
+  const handleLogFocus = useCallback((mins: number, taskId?: string) => {
     update((s) => {
       const dailyStats = ensureStat(s.dailyStats);
       dailyStats[getLocalDateKey()].focusMins += mins;
-      return { ...s, dailyStats };
+      const tasks = taskId
+        ? s.tasks.map((t) =>
+            t.id === taskId ? { ...t, focusMins: (t.focusMins ?? 0) + mins } : t
+          )
+        : s.tasks;
+      return { ...s, dailyStats, tasks };
     });
-    pushToast(`Logged +${mins} min focus time.`, 'success');
+    pushToast(
+      taskId ? `Logged +${mins}m focus to task.` : `Logged +${mins} min focus time.`,
+      'success'
+    );
   }, [update, pushToast]);
+
+  const handleRolloverTasks = () => {
+    const today = getLocalDateKey();
+    let moved = 0;
+    update((s) => ({
+      ...s,
+      dismissedRolloverDate: today,
+      tasks: s.tasks.map((t) => {
+        if (!t.done && t.date < today) {
+          moved++;
+          return { ...t, date: today };
+        }
+        return t;
+      }),
+    }));
+    if (moved > 0) pushToast(`Moved ${moved} unfinished task${moved > 1 ? 's' : ''} to today.`, 'success');
+  };
+
+  const handleToggleHabit = (id: string) => {
+    const today = getLocalDateKey();
+    update((s) => {
+      const habit = s.habits.find((h) => h.id === id);
+      if (!habit) return s;
+      const already = habit.completedDates.includes(today);
+      const nextDates = already
+        ? habit.completedDates.filter((d) => d !== today)
+        : [...habit.completedDates, today];
+      if (!already) pushToast(`Habit done: ${habit.title}`, 'success');
+      return {
+        ...s,
+        habits: s.habits.map((h) => (h.id === id ? { ...h, completedDates: nextDates } : h)),
+      };
+    });
+  };
+
+  const handleAddHabit = (title: string, category: TaskCategory) => {
+    update((s) => ({
+      ...s,
+      habits: [...s.habits, { id: uid('h'), title, category, completedDates: [] }],
+    }));
+    pushToast('Daily habit added.', 'success');
+  };
+
+  const handleDeleteHabit = (id: string) => {
+    update((s) => ({ ...s, habits: s.habits.filter((h) => h.id !== id) }));
+    pushToast('Habit removed.');
+  };
 
   const handleToggleMastered = (id: string) => {
     update((s) => {
@@ -293,6 +348,8 @@ export default function App() {
           {state.ui.activeTab === 'today' && (
             <TodayTab
               tasks={state.tasks}
+              habits={state.habits}
+              dismissedRolloverDate={state.dismissedRolloverDate}
               todayStats={todayStats}
               wotd={wotd}
               onAddTask={handleAddTask}
@@ -300,6 +357,11 @@ export default function App() {
               onUpdateTask={handleUpdateTask}
               onDeleteTask={handleDeleteTask}
               onClearCompleted={handleClearCompleted}
+              onRolloverTasks={handleRolloverTasks}
+              onDismissRollover={() => update((s) => ({ ...s, dismissedRolloverDate: getLocalDateKey() }))}
+              onToggleHabit={handleToggleHabit}
+              onAddHabit={handleAddHabit}
+              onDeleteHabit={handleDeleteHabit}
               onLogFocus={handleLogFocus}
               onGoToEnglish={() => handleSelectTab('english')}
             />

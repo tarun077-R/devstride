@@ -223,6 +223,8 @@ function mergeWithDefaults(parsed: Partial<AppState>, def: AppState): AppState {
     questions:
       Array.isArray(parsed.questions) && parsed.questions.length ? parsed.questions : def.questions,
     roadmap: Array.isArray(parsed.roadmap) && parsed.roadmap.length ? parsed.roadmap : def.roadmap,
+    habits: Array.isArray(parsed.habits) ? parsed.habits : def.habits,
+    dismissedRolloverDate: parsed.dismissedRolloverDate ?? null,
     journal: Array.isArray(parsed.journal) ? parsed.journal : [],
     dailyStats:
       parsed.dailyStats && typeof parsed.dailyStats === 'object' ? parsed.dailyStats : def.dailyStats,

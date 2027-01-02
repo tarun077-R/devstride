@@ -18,6 +18,12 @@ export function createDefaultState(): AppState {
     vocab: DEFAULT_VOCAB.map((v) => ({ ...v })),
     questions: DEFAULT_QUESTIONS.map((q) => ({ ...q })),
     roadmap: DEFAULT_ROADMAP.map((r) => ({ ...r })),
+    habits: [
+      { id: 'h1', title: 'Solve 1 DSA problem (explain complexity aloud)', category: 'DSA', completedDates: [] },
+      { id: 'h2', title: 'Practice 10 min English speaking / pronunciation', category: 'English', completedDates: [] },
+      { id: 'h3', title: 'Read 1 System Design or Core CS concept', category: 'System Design', completedDates: [] },
+    ],
+    dismissedRolloverDate: null,
     journal: [],
     dailyStats: {
       [today]: { focusMins: 0, englishDrills: 0, interviewReviews: 0, tasksCompleted: 0 },

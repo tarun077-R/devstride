@@ -18,6 +18,14 @@ export interface TaskItem {
   notes: string;
   date: string;
   completedAt: string | null;
+  focusMins?: number;
+}
+
+export interface HabitItem {
+  id: string;
+  title: string;
+  category: TaskCategory;
+  completedDates: string[];
 }
 
 export interface VocabCard {
@@ -146,6 +154,8 @@ export interface AppState {
   vocab: VocabCard[];
   questions: InterviewQuestion[];
   roadmap: RoadmapItem[];
+  habits: HabitItem[];
+  dismissedRolloverDate: string | null;
   journal: JournalEntry[];
   dailyStats: Record<string, DailyStat>;
   grammarScore: { correct: number; total: number };

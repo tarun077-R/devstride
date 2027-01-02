@@ -23,6 +23,7 @@ export function createDefaultState(): AppState {
       { id: 'h2', title: 'Practice 10 min English speaking / pronunciation', category: 'English', completedDates: [] },
       { id: 'h3', title: 'Read 1 System Design or Core CS concept', category: 'System Design', completedDates: [] },
     ],
+    mistakes: [],
     dismissedRolloverDate: null,
     journal: [],
     dailyStats: {

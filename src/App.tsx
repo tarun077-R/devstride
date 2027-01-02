@@ -228,6 +228,77 @@ export default function App() {
     pushToast('Habit removed.');
   };
 
+  const handleRecordMistake = useCallback((term: string, kind: 'pronunciation' | 'phrasing', tip: string) => {
+    const clean = term.trim().toLowerCase();
+    if (!clean || clean.length < 2) return;
+    const today = getLocalDateKey();
+    update((s) => {
+      const idx = s.mistakes.findIndex(
+        (m) => m.term.toLowerCase() === clean && m.kind === kind
+      );
+      if (idx >= 0) {
+        const next = [...s.mistakes];
+        const existing = next[idx];
+        next[idx] = {
+          ...existing,
+          hits: existing.hits + 1,
+          clearStreak: 0,
+          cleared: false,
+          lastSeen: today,
+          tip: tip || existing.tip,
+        };
+        return { ...s, mistakes: next };
+      }
+      return {
+        ...s,
+        mistakes: [
+          {
+            id: uid('m'),
+            term: term.trim(),
+            kind,
+            tip,
+            hits: 1,
+            clearStreak: 0,
+            lastSeen: today,
+            cleared: false,
+          },
+          ...s.mistakes,
+        ],
+      };
+    });
+  }, [update]);
+
+  const handleAdvanceMistake = (id: string) => {
+    update((s) => ({
+      ...s,
+      mistakes: s.mistakes.map((m) => {
+        if (m.id !== id) return m;
+        const streak = Math.min(3, m.clearStreak + 1);
+        const cleared = streak >= 3;
+        if (cleared) pushToast(`Cleared "${m.term}" from Mistakes Notebook!`, 'success');
+        return { ...m, clearStreak: streak, cleared };
+      }),
+    }));
+  };
+
+  const handleClearMistakeTerms = useCallback((terms: string[]) => {
+    if (!terms.length) return;
+    const set = new Set(terms.map((t) => t.trim().toLowerCase()));
+    update((s) => ({
+      ...s,
+      mistakes: s.mistakes.map((m) => {
+        if (m.cleared || m.kind !== 'pronunciation' || !set.has(m.term.toLowerCase())) return m;
+        const nextStreak = Math.min(3, m.clearStreak + 1);
+        return { ...m, clearStreak: nextStreak, cleared: nextStreak >= 3 };
+      }),
+    }));
+  }, [update]);
+
+  const handleDeleteMistake = (id: string) => {
+    update((s) => ({ ...s, mistakes: s.mistakes.filter((m) => m.id !== id) }));
+    pushToast('Removed from Mistakes Notebook.');
+  };
+
   const handleToggleMastered = (id: string) => {
     update((s) => {
       const target = s.vocab.find((v) => v.id === id);
@@ -370,6 +441,7 @@ export default function App() {
           {state.ui.activeTab === 'english' && (
             <EnglishTab
               vocab={state.vocab}
+              mistakes={state.mistakes}
               vocabFilter={state.ui.vocabFilter}
               vocabIndex={state.ui.vocabIndex}
               promptIndex={state.ui.promptIndex}
@@ -410,6 +482,10 @@ export default function App() {
                 });
                 pushToast(`Clear pronunciation (${score}%) on "${label}" — logged!`, 'success');
               }}
+              onRecordMistake={handleRecordMistake}
+              onAdvanceMistake={handleAdvanceMistake}
+              onClearMistakeTerms={handleClearMistakeTerms}
+              onDeleteMistake={handleDeleteMistake}
             />
           )}
 

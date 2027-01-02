@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Volume2, Plus, Search, Loader2, Mic } from 'lucide-react';
-import type { DictionaryLookupResult, VocabCard } from '../types';
+import type { DictionaryLookupResult, MistakeItem, VocabCard } from '../types';
 import { lookupDictionaryWord } from '../api';
 import { GRAMMAR_DRILLS, SPEAKING_PROMPTS } from '../data/drills';
 import { analyzeEnglishText, type AnalysisResult } from '../utils/englishAnalyzer';
 import { Modal } from './Modal';
 import { PronunciationPractice } from './PronunciationPractice';
+import { MistakesNotebook } from './MistakesNotebook';
 
 interface EnglishTabProps {
   vocab: VocabCard[];
+  mistakes: MistakeItem[];
   vocabFilter: 'all' | 'learning' | 'mastered';
   vocabIndex: number;
   promptIndex: number;
@@ -25,10 +27,15 @@ interface EnglishTabProps {
   onResetGrammar: () => void;
   onLogEnglishDrill: () => void;
   onLogPronunciation?: (label: string, score: number) => void;
+  onRecordMistake: (term: string, kind: 'pronunciation' | 'phrasing', tip: string) => void;
+  onAdvanceMistake: (id: string) => void;
+  onClearMistakeTerms: (terms: string[]) => void;
+  onDeleteMistake: (id: string) => void;
 }
 
 export function EnglishTab({
   vocab,
+  mistakes,
   vocabFilter,
   vocabIndex,
   promptIndex,
@@ -45,6 +52,10 @@ export function EnglishTab({
   onResetGrammar,
   onLogEnglishDrill,
   onLogPronunciation,
+  onRecordMistake,
+  onAdvanceMistake,
+  onClearMistakeTerms,
+  onDeleteMistake,
 }: EnglishTabProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -272,6 +283,8 @@ export function EnglishTab({
         <PronunciationPractice
           vocab={vocab}
           onLogSuccess={(label, score) => onLogPronunciation?.(label, score)}
+          onRecordMistake={onRecordMistake}
+          onClearProgress={onClearMistakeTerms}
         />
       ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
@@ -538,7 +551,12 @@ export function EnglishTab({
               <button
                 type="button"
                 className="btn-primary text-xs"
-                onClick={() => draft.trim() && setAnalysis(analyzeEnglishText(draft))}
+                onClick={() => {
+                  if (!draft.trim()) return;
+                  const res = analyzeEnglishText(draft);
+                  setAnalysis(res);
+                  res.findings.forEach((f) => onRecordMistake(f.match, 'phrasing', f.fix));
+                }}
               >
                 Check Fluency &amp; Fillers
               </button>
@@ -588,8 +606,14 @@ export function EnglishTab({
         </div>
       </div>
 
-      {/* Grammar quiz + phrasebook */}
+      {/* Grammar quiz + Mistakes Notebook + phrasebook */}
       <div className="lg:col-span-5 space-y-4 min-w-0">
+        <MistakesNotebook
+          mistakes={mistakes}
+          onAdvance={onAdvanceMistake}
+          onDelete={onDeleteMistake}
+          onPracticePronunciation={() => setEnglishView('pronunciation')}
+        />
         <div className="surface-card p-4 sm:p-5 space-y-3">
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-base font-semibold">Quick Grammar Drill</h2>

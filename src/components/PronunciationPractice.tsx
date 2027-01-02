@@ -27,6 +27,8 @@ import { MicVisualizer } from './MicVisualizer';
 interface PronunciationPracticeProps {
   vocab: VocabCard[];
   onLogSuccess: (wordOrLabel: string, score: number) => void;
+  onRecordMistake?: (term: string, kind: 'pronunciation' | 'phrasing', tip: string) => void;
+  onClearProgress?: (terms: string[]) => void;
 }
 
 type FilterMode = 'All' | PronunciationCategory | 'My Vocab Deck' | 'Custom';
@@ -102,7 +104,12 @@ const ACCENT_OPTIONS = [
   { code: 'en-GB', label: 'EN-GB' },
 ];
 
-export function PronunciationPractice({ vocab, onLogSuccess }: PronunciationPracticeProps) {
+export function PronunciationPractice({
+  vocab,
+  onLogSuccess,
+  onRecordMistake,
+  onClearProgress,
+}: PronunciationPracticeProps) {
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const finalTranscriptRef = useRef('');
@@ -265,6 +272,26 @@ export function PronunciationPractice({ vocab, onLogSuccess }: PronunciationPrac
     setHistory((prev) => [entry, ...prev].slice(0, 6));
     if (evaluation.score >= 80) {
       onLogSuccess(current.displayLabel, evaluation.score);
+    }
+
+    // Track pronunciation slips & clear streak progress automatically
+    const weak = evaluation.wordResults.filter((w) => w.status === 'missed' || w.status === 'close');
+    if (weak.length > 0 && onRecordMistake) {
+      weak.slice(0, 4).forEach((w) => {
+        onRecordMistake(
+          w.target,
+          'pronunciation',
+          w.status === 'close' && w.heard
+            ? `Recognized as "${w.heard}" — practice slow (0.75×) and stress clearly.`
+            : current.stress
+            ? `Stress: ${current.stress}`
+            : 'Missed in speech check — listen at 0.75× and repeat.'
+        );
+      });
+    }
+    const matched = evaluation.wordResults.filter((w) => w.status === 'correct').map((w) => w.target);
+    if (matched.length > 0 && onClearProgress) {
+      onClearProgress(matched);
     }
   };
 

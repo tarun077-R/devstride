@@ -148,6 +148,17 @@ export interface SpeakingPrompt {
 
 export type TabId = 'today' | 'english' | 'interview' | 'feed' | 'journal' | 'progress';
 
+export interface MistakeItem {
+  id: string;
+  term: string;
+  kind: 'pronunciation' | 'phrasing';
+  tip: string;
+  hits: number;
+  clearStreak: number;
+  lastSeen: string;
+  cleared: boolean;
+}
+
 export interface AppState {
   version: number;
   tasks: TaskItem[];
@@ -155,6 +166,7 @@ export interface AppState {
   questions: InterviewQuestion[];
   roadmap: RoadmapItem[];
   habits: HabitItem[];
+  mistakes: MistakeItem[];
   dismissedRolloverDate: string | null;
   journal: JournalEntry[];
   dailyStats: Record<string, DailyStat>;

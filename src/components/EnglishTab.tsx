@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Volume2, Plus, Search, Loader2, Mic } from 'lucide-react';
+import { Volume2, Plus, Search, Loader2, Mic, MessageSquare } from 'lucide-react';
 import type { DictionaryLookupResult, MistakeItem, VocabCard } from '../types';
 import { lookupDictionaryWord } from '../api';
 import { GRAMMAR_DRILLS, SPEAKING_PROMPTS } from '../data/drills';
@@ -7,6 +7,7 @@ import { analyzeEnglishText, type AnalysisResult } from '../utils/englishAnalyze
 import { Modal } from './Modal';
 import { PronunciationPractice } from './PronunciationPractice';
 import { MistakesNotebook } from './MistakesNotebook';
+import { RoleplayPanel } from './RoleplayPanel';
 
 interface EnglishTabProps {
   vocab: VocabCard[];
@@ -59,7 +60,7 @@ export function EnglishTab({
 }: EnglishTabProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
-  const [englishView, setEnglishView] = useState<'studio' | 'pronunciation'>('studio');
+  const [englishView, setEnglishView] = useState<'studio' | 'pronunciation' | 'roleplay'>('studio');
   const [revealed, setRevealed] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
 
@@ -255,10 +256,10 @@ export function EnglishTab({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] p-1" role="group" aria-label="English practice mode">
+        <div className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] p-1 overflow-x-auto no-scrollbar max-w-full" role="group" aria-label="English practice mode">
           <button
             type="button"
-            className="chip border-0"
+            className="chip border-0 shrink-0"
             aria-pressed={englishView === 'studio'}
             onClick={() => setEnglishView('studio')}
           >
@@ -266,16 +267,29 @@ export function EnglishTab({
           </button>
           <button
             type="button"
-            className="chip border-0"
+            className="chip border-0 shrink-0"
             aria-pressed={englishView === 'pronunciation'}
             onClick={() => setEnglishView('pronunciation')}
           >
             <Mic className="w-3.5 h-3.5" aria-hidden="true" />
             Pronunciation
           </button>
+          <button
+            type="button"
+            className="chip border-0 shrink-0"
+            aria-pressed={englishView === 'roleplay'}
+            onClick={() => setEnglishView('roleplay')}
+          >
+            <MessageSquare className="w-3.5 h-3.5" aria-hidden="true" />
+            Roleplay
+          </button>
         </div>
         <span className="font-mono-label text-[var(--muted)]">
-          {englishView === 'pronunciation' ? '// SPEAK & VERIFY CLARITY' : '// DICTIONARY + FLUENCY'}
+          {englishView === 'pronunciation'
+            ? '// SPEAK & VERIFY CLARITY'
+            : englishView === 'roleplay'
+            ? '// WORK & LIFE SCENARIOS'
+            : '// DICTIONARY + FLUENCY'}
         </span>
       </div>
 
@@ -285,6 +299,11 @@ export function EnglishTab({
           onLogSuccess={(label, score) => onLogPronunciation?.(label, score)}
           onRecordMistake={onRecordMistake}
           onClearProgress={onClearMistakeTerms}
+        />
+      ) : englishView === 'roleplay' ? (
+        <RoleplayPanel
+          onLogDrill={onLogEnglishDrill}
+          onRecordMistake={onRecordMistake}
         />
       ) : (
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">

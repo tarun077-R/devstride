@@ -96,6 +96,41 @@ export interface RedditFeedResponse {
   cached?: boolean;
 }
 
+export interface LeetCodeDailyChallenge {
+  date: string;
+  title: string;
+  difficulty: 'Easy' | 'Medium' | 'Hard' | string;
+  acRate: number;
+  url: string;
+  tags: string[];
+  fetchedAt: string;
+  cached?: boolean;
+}
+
+export interface HnPost {
+  id: string;
+  title: string;
+  author: string;
+  score: number;
+  numComments: number;
+  createdUtc: number;
+  url: string;
+  discussionUrl: string;
+}
+
+export interface DevtoPost {
+  id: string;
+  title: string;
+  author: string;
+  description: string;
+  url: string;
+  readingTime: number;
+  reactions: number;
+  comments: number;
+  publishedAt: string;
+  tags: string[];
+}
+
 export type QuestionCategory =
   | 'DSA'
   | 'System Design'

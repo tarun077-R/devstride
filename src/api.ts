@@ -1,6 +1,9 @@
 import type {
   AppState,
+  DevtoPost,
   DictionaryLookupResult,
+  HnPost,
+  LeetCodeDailyChallenge,
   RedditFeedResponse,
 } from './types';
 
@@ -183,6 +186,81 @@ export async function fetchRedditFeed(
   }
 
   return (await res.json()) as RedditFeedResponse;
+}
+
+export async function fetchLeetCodeDaily(): Promise<LeetCodeDailyChallenge> {
+  const res = await fetch('/api/feeds/leetcode-daily', { headers: { Accept: 'application/json' } });
+  if (!res.ok) {
+    const body = (await res.json().catch(() => ({}))) as { error?: string };
+    throw new Error(body.error || `Could not load LeetCode Daily (HTTP ${res.status}).`);
+  }
+  return (await res.json()) as LeetCodeDailyChallenge;
+}
+
+export async function fetchHnFeed(limit = 12): Promise<HnPost[]> {
+  try {
+    const res = await fetch(`/api/feeds/hn?limit=${limit}`, { headers: { Accept: 'application/json' } });
+    if (res.ok) {
+      const data = (await res.json()) as { posts: HnPost[] };
+      return data.posts;
+    }
+  } catch {
+    // Fall through to direct CORS-friendly Firebase HN API
+  }
+  const idsRes = await fetch('https://hacker-news.firebaseio.com/v0/topstories.json');
+  if (!idsRes.ok) throw new Error(`Hacker News returned HTTP ${idsRes.status}.`);
+  const ids = ((await idsRes.json()) as number[]).slice(0, limit);
+  const items = await Promise.all(
+    ids.map(async (id) => {
+      try {
+        const r = await fetch(`https://hacker-news.firebaseio.com/v0/item/${id}.json`);
+        return r.ok ? r.json() : null;
+      } catch {
+        return null;
+      }
+    })
+  );
+  return items
+    .filter((i): i is Record<string, unknown> => Boolean(i && i.title))
+    .map((i) => ({
+      id: String(i.id),
+      title: String(i.title),
+      author: String(i.by || 'unknown'),
+      score: Number(i.score || 0),
+      numComments: Number(i.descendants || 0),
+      createdUtc: Number(i.time || 0),
+      url: String(i.url || `https://news.ycombinator.com/item?id=${i.id}`),
+      discussionUrl: `https://news.ycombinator.com/item?id=${i.id}`,
+    }));
+}
+
+export async function fetchDevtoFeed(tag = 'interview', limit = 10): Promise<DevtoPost[]> {
+  try {
+    const res = await fetch(`/api/feeds/devto?tag=${encodeURIComponent(tag)}&limit=${limit}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { posts: DevtoPost[] };
+      return data.posts;
+    }
+  } catch {
+    // Fall through to direct Dev.to public API
+  }
+  const res = await fetch(`https://dev.to/api/articles?tag=${encodeURIComponent(tag)}&per_page=${limit}`);
+  if (!res.ok) throw new Error(`Dev.to returned HTTP ${res.status}.`);
+  const items = (await res.json()) as Array<Record<string, unknown>>;
+  return items.map((a) => ({
+    id: String(a.id),
+    title: String(a.title || ''),
+    author: String((a.user as Record<string, unknown> | undefined)?.name || 'unknown'),
+    description: String(a.description || '').slice(0, 220),
+    url: String(a.url || ''),
+    readingTime: Number(a.reading_time_minutes || 0),
+    reactions: Number(a.positive_reactions_count || 0),
+    comments: Number(a.comments_count || 0),
+    publishedAt: String(a.published_at || ''),
+    tags: Array.isArray(a.tag_list) ? (a.tag_list as string[]).slice(0, 4) : [],
+  }));
 }
 
 async function persistToServer(state: AppState): Promise<void> {

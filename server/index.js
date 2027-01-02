@@ -259,6 +259,141 @@ app.get('/api/reddit', async (req, res, next) => {
   }
 });
 
+// ---------- Zero-Key Live Feeds: LeetCode Daily, Hacker News, Dev.to ----------
+app.get('/api/feeds/leetcode-daily', async (_req, res, next) => {
+  try {
+    const cacheKey = 'feed:leetcode-daily';
+    const hit = getCached(cacheKey);
+    if (hit) return res.json({ ...hit, cached: true });
+
+    const upstream = await fetch('https://leetcode.com/graphql', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'User-Agent': REDDIT_USER_AGENT },
+      body: JSON.stringify({
+        query: `{ activeDailyCodingChallengeQuestion { date link question { title difficulty acRate topicTags { name } } } }`,
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!upstream.ok) {
+      return res.status(502).json({ error: `LeetCode returned HTTP ${upstream.status}.` });
+    }
+    const json = await upstream.json();
+    const challenge = json?.data?.activeDailyCodingChallengeQuestion;
+    if (!challenge?.question) {
+      return res.status(502).json({ error: 'Could not parse LeetCode daily challenge.' });
+    }
+
+    const payload = {
+      date: challenge.date,
+      title: challenge.question.title,
+      difficulty: challenge.question.difficulty,
+      acRate: Number((challenge.question.acRate ?? 0).toFixed(1)),
+      url: `https://leetcode.com${challenge.link}`,
+      tags: (challenge.question.topicTags || []).map((t) => t.name),
+      fetchedAt: new Date().toISOString(),
+    };
+    setCached(cacheKey, payload, 60 * 60 * 1000); // 1h
+    res.json({ ...payload, cached: false });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return res.status(504).json({ error: 'LeetCode request timed out.' });
+    }
+    next(err);
+  }
+});
+
+app.get('/api/feeds/hn', async (req, res, next) => {
+  try {
+    const limit = Math.max(4, Math.min(20, Number(req.query.limit) || 12));
+    const cacheKey = `feed:hn:${limit}`;
+    const hit = getCached(cacheKey);
+    if (hit) return res.json({ ...hit, cached: true });
+
+    const idsRes = await fetch('https://hacker-news.firebaseio.com/v0/topstories.json', {
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!idsRes.ok) {
+      return res.status(502).json({ error: `Hacker News returned HTTP ${idsRes.status}.` });
+    }
+    const ids = (await idsRes.json()).slice(0, limit);
+    const items = await Promise.all(
+      ids.map(async (id) => {
+        try {
+          const r = await fetch(`https://hacker-news.firebaseio.com/v0/item/${id}.json`, {
+            signal: AbortSignal.timeout(6000),
+          });
+          return r.ok ? r.json() : null;
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const posts = items
+      .filter((item) => item && item.title)
+      .map((item) => ({
+        id: String(item.id),
+        title: String(item.title),
+        author: String(item.by || 'unknown'),
+        score: Number(item.score || 0),
+        numComments: Number(item.descendants || 0),
+        createdUtc: Number(item.time || 0),
+        url: String(item.url || `https://news.ycombinator.com/item?id=${item.id}`),
+        discussionUrl: `https://news.ycombinator.com/item?id=${item.id}`,
+      }));
+
+    const payload = { source: 'hacker-news', fetchedAt: new Date().toISOString(), posts };
+    setCached(cacheKey, payload, 10 * 60 * 1000); // 10m
+    res.json({ ...payload, cached: false });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return res.status(504).json({ error: 'Hacker News request timed out.' });
+    }
+    next(err);
+  }
+});
+
+app.get('/api/feeds/devto', async (req, res, next) => {
+  try {
+    const rawTag = String(req.query.tag || 'interview').trim().toLowerCase();
+    const tag = /^[a-z0-9]{2,30}$/.test(rawTag) ? rawTag : 'interview';
+    const limit = Math.max(4, Math.min(20, Number(req.query.limit) || 10));
+    const cacheKey = `feed:devto:${tag}:${limit}`;
+    const hit = getCached(cacheKey);
+    if (hit) return res.json({ ...hit, cached: true });
+
+    const upstream = await fetch(
+      `https://dev.to/api/articles?tag=${encodeURIComponent(tag)}&per_page=${limit}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (!upstream.ok) {
+      return res.status(502).json({ error: `Dev.to returned HTTP ${upstream.status}.` });
+    }
+    const items = await upstream.json();
+    const posts = (Array.isArray(items) ? items : []).map((a) => ({
+      id: String(a.id),
+      title: String(a.title || ''),
+      author: String(a.user?.name || a.user?.username || 'unknown'),
+      description: String(a.description || '').slice(0, 220),
+      url: String(a.url || ''),
+      readingTime: Number(a.reading_time_minutes || 0),
+      reactions: Number(a.positive_reactions_count || 0),
+      comments: Number(a.comments_count || 0),
+      publishedAt: String(a.published_at || ''),
+      tags: Array.isArray(a.tag_list) ? a.tag_list.slice(0, 4) : [],
+    }));
+
+    const payload = { source: 'devto', tag, fetchedAt: new Date().toISOString(), posts };
+    setCached(cacheKey, payload, 15 * 60 * 1000); // 15m
+    res.json({ ...payload, cached: false });
+  } catch (err) {
+    if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+      return res.status(504).json({ error: 'Dev.to request timed out.' });
+    }
+    next(err);
+  }
+});
+
 // ---------- Workspace State Persistence ----------
 app.get('/api/state', async (_req, res, next) => {
   try {

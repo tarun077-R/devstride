@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
-import { Plus, Shuffle } from 'lucide-react';
-import type { Difficulty, InterviewQuestion, MasteryStatus, QuestionCategory } from '../types';
+import { Plus, Shuffle, Code2 } from 'lucide-react';
+import type { Difficulty, DsaProblem, InterviewQuestion, MasteryStatus, QuestionCategory } from '../types';
 import { DSA_PATTERNS } from '../data/drills';
+import { getLocalDateKey } from '../utils/dates';
 import {
   computeNextReview,
   formatIntervalLabel,
@@ -9,14 +10,20 @@ import {
   type ReviewGrade,
 } from '../utils/spacedRepetition';
 import { Modal } from './Modal';
+import { DsaLogPanel } from './DsaLogPanel';
 
 interface InterviewTabProps {
   questions: InterviewQuestion[];
+  dsaProblems: DsaProblem[];
   onSetStatus: (id: string, status: MasteryStatus) => void;
   onReviewQuestion: (id: string, grade: ReviewGrade) => void;
   onUpdateNotes: (id: string, notes: string) => void;
   onAddQuestion: (q: Omit<InterviewQuestion, 'id' | 'status' | 'notes'>) => void;
   onAddQuestionToTasks: (q: InterviewQuestion) => void;
+  onAddDsaProblem: (p: Omit<DsaProblem, 'id'>) => void;
+  onUpdateDsaProblem: (p: DsaProblem) => void;
+  onDeleteDsaProblem: (id: string) => void;
+  onAddDsaProblemToTasks: (p: DsaProblem) => void;
 }
 
 const CATS: Array<'All' | QuestionCategory> = ['All', 'DSA', 'System Design', 'Core CS', 'OOP & Web', 'Behavioral'];
@@ -43,12 +50,18 @@ function renderInlineMarkdown(text: string): ReactNode[] {
 
 export function InterviewTab({
   questions,
+  dsaProblems,
   onSetStatus,
   onReviewQuestion,
   onUpdateNotes,
   onAddQuestion,
   onAddQuestionToTasks,
+  onAddDsaProblem,
+  onUpdateDsaProblem,
+  onDeleteDsaProblem,
+  onAddDsaProblemToTasks,
 }: InterviewTabProps) {
+  const [view, setView] = useState<'qa' | 'dsa'>('qa');
   const [cat, setCat] = useState<'All' | QuestionCategory>('All');
   const [diff, setDiff] = useState<'All' | Difficulty>('All');
   const [statusFilter, setStatusFilter] = useState<'All' | MasteryStatus>('All');
@@ -83,6 +96,8 @@ export function InterviewTab({
   }, [mockRunning]);
 
   const dueCount = questions.filter((q) => isDueToday(q.srs)).length;
+  const today = getLocalDateKey();
+  const dsaDueCount = dsaProblems.filter((p) => p.revisitDate && p.revisitDate <= today).length;
 
   const filtered = questions.filter((q) => {
     if (dueOnly && !isDueToday(q.srs)) return false;
@@ -139,6 +154,46 @@ export function InterviewTab({
 
   return (
     <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border)] bg-[var(--card)] p-1"
+          role="group"
+          aria-label="Interview workspace mode"
+        >
+          <button
+            type="button"
+            className="chip border-0"
+            aria-pressed={view === 'qa'}
+            onClick={() => setView('qa')}
+          >
+            Q&amp;A Bank
+          </button>
+          <button
+            type="button"
+            className="chip border-0"
+            aria-pressed={view === 'dsa'}
+            onClick={() => setView('dsa')}
+          >
+            <Code2 className="w-3.5 h-3.5" aria-hidden="true" />
+            DSA Problem Log
+            {dsaDueCount > 0 && <span className="ml-1 text-[var(--primary)] tabular">({dsaDueCount})</span>}
+          </button>
+        </div>
+        <span className="font-mono-label text-[var(--muted)]">
+          {view === 'dsa' ? '// PATTERNS + REVISIT QUEUE' : '// SM-2 + MOCK INTERVIEW'}
+        </span>
+      </div>
+
+      {view === 'dsa' ? (
+        <DsaLogPanel
+          problems={dsaProblems}
+          onAdd={onAddDsaProblem}
+          onUpdate={onUpdateDsaProblem}
+          onDelete={onDeleteDsaProblem}
+          onAddToTasks={onAddDsaProblemToTasks}
+        />
+      ) : (
+        <>
       <div className="surface-card p-4 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -424,6 +479,8 @@ export function InterviewTab({
           </div>
         </form>
       </Modal>
+        </>
+      )}
     </div>
   );
 }

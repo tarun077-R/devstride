@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import type {
   AppState,
+  DsaProblem,
   InterviewQuestion,
   JournalEntry,
   MasteryStatus,
@@ -379,6 +380,37 @@ export default function App() {
     pushToast('Custom interview question saved!', 'success');
   };
 
+  const handleAddDsaProblem = (p: Omit<DsaProblem, 'id'>) => {
+    update((s) => ({
+      ...s,
+      dsaProblems: [{ ...p, id: uid('dsa') }, ...s.dsaProblems],
+    }));
+    pushToast(`Logged "${p.title}".`, 'success');
+  };
+
+  const handleUpdateDsaProblem = (updated: DsaProblem) => {
+    update((s) => ({
+      ...s,
+      dsaProblems: s.dsaProblems.map((p) => (p.id === updated.id ? updated : p)),
+    }));
+    pushToast(
+      updated.revisitDate ? `Scheduled revisit for ${updated.revisitDate}.` : `Marked "${updated.title}" solved.`,
+      'success'
+    );
+  };
+
+  const handleDeleteDsaProblem = (id: string) => {
+    update((s) => ({
+      ...s,
+      dsaProblems: s.dsaProblems.filter((p) => p.id !== id),
+    }));
+    pushToast('Problem removed from log.');
+  };
+
+  const handleAddDsaProblemToTasks = (p: DsaProblem) => {
+    handleAddTask(`Re-solve DSA: ${p.title} (${p.pattern})`, 'DSA', p.difficulty === 'Hard' ? 'High' : 'Medium', p.timeMins || 25);
+  };
+
   const handleSaveJournal = (entry: Omit<JournalEntry, 'id'>) => {
     update((s) => {
       const idx = s.journal.findIndex((j) => j.date === entry.date);
@@ -520,6 +552,7 @@ export default function App() {
           {state.ui.activeTab === 'interview' && (
             <InterviewTab
               questions={state.questions}
+              dsaProblems={state.dsaProblems}
               onSetStatus={handleSetQuestionStatus}
               onReviewQuestion={handleReviewQuestion}
               onUpdateNotes={(id, notes) =>
@@ -537,6 +570,10 @@ export default function App() {
                   20
                 )
               }
+              onAddDsaProblem={handleAddDsaProblem}
+              onUpdateDsaProblem={handleUpdateDsaProblem}
+              onDeleteDsaProblem={handleDeleteDsaProblem}
+              onAddDsaProblemToTasks={handleAddDsaProblemToTasks}
             />
           )}
 

@@ -203,11 +203,26 @@ export interface MistakeItem {
   cleared: boolean;
 }
 
+export interface DsaProblem {
+  id: string;
+  title: string;
+  platform: 'LeetCode' | 'GFG' | 'Codeforces' | 'Other';
+  pattern: string;
+  difficulty: Difficulty;
+  status: 'Solved' | 'Hint Needed' | 'Revisit';
+  timeMins: number;
+  url: string;
+  notes: string;
+  solvedAt: string;
+  revisitDate: string | null;
+}
+
 export interface AppState {
   version: number;
   tasks: TaskItem[];
   vocab: VocabCard[];
   questions: InterviewQuestion[];
+  dsaProblems: DsaProblem[];
   roadmap: RoadmapItem[];
   habits: HabitItem[];
   mistakes: MistakeItem[];

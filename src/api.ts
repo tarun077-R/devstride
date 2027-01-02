@@ -300,6 +300,7 @@ function mergeWithDefaults(parsed: Partial<AppState>, def: AppState): AppState {
     vocab: Array.isArray(parsed.vocab) && parsed.vocab.length ? parsed.vocab : def.vocab,
     questions:
       Array.isArray(parsed.questions) && parsed.questions.length ? parsed.questions : def.questions,
+    dsaProblems: Array.isArray(parsed.dsaProblems) ? parsed.dsaProblems : def.dsaProblems,
     roadmap: Array.isArray(parsed.roadmap) && parsed.roadmap.length ? parsed.roadmap : def.roadmap,
     habits: Array.isArray(parsed.habits) ? parsed.habits : def.habits,
     mistakes: Array.isArray(parsed.mistakes) ? parsed.mistakes : [],
